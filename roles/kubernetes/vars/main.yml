@@ -85,13 +85,28 @@ kubernetes_kubeadm_patch_targets: >-
     + (['corednsdeployment'] if kubernetes_version is version('1.31.0', '>=') else [])
   }}
 
-# NOTE: kubeadm recreates the CoreDNS Deployment during upgrades, which drops
+# NOTE: "kubeadm join" ignores the KubeletConfiguration in kubeadm.yaml and
+#       writes the kubelet configuration from the kubelet-config ConfigMap,
+#       which in clusters created before kubernetes_kubelet_cgroup_driver
+#       still holds kubeadm's systemd default. Nodes joining without
+#       --cgroups-per-qos=false then run the kubelet and runc on different
+#       cgroup drivers, and the kubelet keeps killing and recreating their
+#       pods, so set the driver with a patch as well.
+#
+#       kubeadm recreates the CoreDNS Deployment during upgrades, which drops
 #       the node selector until the end of the run; the patch keeps it.
 kubernetes_kubeadm_managed_patches: >-
   {{
-    {'corednsdeployment': {'spec': {'template': {'spec': {'nodeSelector': kubernetes_coredns_node_selector}}}}}
-    if 'corednsdeployment' in kubernetes_kubeadm_patch_targets and kubernetes_coredns_node_selector | default({}) | length > 0
-    else {}
+    (
+      {'kubeletconfiguration': {'cgroupDriver': kubernetes_kubelet_cgroup_driver}}
+      if 'kubeletconfiguration' in kubernetes_kubeadm_patch_targets
+      else {}
+    )
+    | combine(
+      {'corednsdeployment': {'spec': {'template': {'spec': {'nodeSelector': kubernetes_coredns_node_selector}}}}}
+      if 'corednsdeployment' in kubernetes_kubeadm_patch_targets and kubernetes_coredns_node_selector | default({}) | length > 0
+      else {}
+    )
   }}
 
 # Arguments for "kubeadm upgrade apply" and "kubeadm upgrade node"
