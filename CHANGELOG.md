@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.6.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v3.5.1...v3.6.0) (2026-12-01)
+
+
+### Features
+
+* **kubernetes:** guard resize without pod QoS cgroups ([#348](https://github.com/vexxhost/ansible-collection-kubernetes/issues/348)) ([828b3e3](https://github.com/vexxhost/ansible-collection-kubernetes/commit/828b3e38d46318680b330be476e88d32b686deab))
+
+
+### Bug Fixes
+
+* **kubernetes:** set the kubelet cgroup driver on joining nodes ([#369](https://github.com/vexxhost/ansible-collection-kubernetes/issues/369)) ([49b1ade](https://github.com/vexxhost/ansible-collection-kubernetes/commit/49b1ade71ab1c3dea49c6e2ec3ad2bfe9b9c11ee))
+
 ## [3.5.1](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v3.5.0...v3.5.1) (2026-11-04)
 
 
