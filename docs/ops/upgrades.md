@@ -22,7 +22,7 @@ cluster is still functional after each step.
     These instructions have been validated for the 1.5.2 release of the
     collection (which ships in Atmosphere 1.5.1).
 
-## Control plane infrastructure + `containerd`
+## `containerd`
 
 !!! warning
 
@@ -36,13 +36,6 @@ cluster is still functional after each step.
     ``` bash
     ansible-playbook -i inventory/hosts.ini --check --diff /dev/stdin <<END
     ---
-    - name: Configure Kubernetes VIP
-      hosts: "{{ kubernetes_control_plane_group | default('controllers') }}"
-      become: true
-      roles:
-        - role: vexxhost.kubernetes.keepalived
-        - role: vexxhost.kubernetes.haproxy
-
     - name: Install Kubernetes
       hosts: "{{ kubernetes_group | default('all') }}"
       become: true
@@ -56,21 +49,6 @@ cluster is still functional after each step.
     ``` bash
     ansible-playbook -i inventory/hosts.ini --check --diff /dev/stdin <<END
     ---
-    - name: Configure Kubernetes VIP
-      hosts: "{{ kubernetes_control_plane_group | default('controllers') }}"
-      become: true
-      roles:
-        - role: vexxhost.atmosphere.defaults
-        - role: vexxhost.kubernetes.keepalived
-          vars:
-            keepalived_image: "{{ atmosphere_images['keepalived'] }}"
-            keepalived_vrid: "{{ kubernetes_keepalived_vrid }}"
-            keepalived_interface: "{{ kubernetes_keepalived_interface }}"
-            keepalived_vip: "{{ kubernetes_keepalived_vip }}"
-        - role: vexxhost.kubernetes.haproxy
-          vars:
-            haproxy_image: "{{ atmosphere_images['haproxy'] }}"
-
     - name: Install Kubernetes
       hosts: "{{ kubernetes_group | default('all') }}"
       become: true
