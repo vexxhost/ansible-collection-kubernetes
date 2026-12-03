@@ -2,6 +2,6 @@
 charts:
   - name: gateway-helm
     directory: chart
-    version: v1.7.0
+    version: v1.10.0
     repository:
       url: oci://docker.io/envoyproxy

@@ -12,6 +12,20 @@
     kubeconfig: /etc/kubernetes/admin.conf
     values: "{{ _envoy_gateway_helm_values | combine(envoy_gateway_helm_values, recursive=True) }}"
 
+- name: Create EnvoyProxy configuration
+  run_once: true
+  when: envoy_gateway_proxy_spec | length > 0
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: /etc/kubernetes/admin.conf
+    definition:
+      apiVersion: gateway.envoyproxy.io/v1alpha1
+      kind: EnvoyProxy
+      metadata:
+        name: "{{ envoy_gateway_proxy_name }}"
+        namespace: "{{ envoy_gateway_helm_release_namespace }}"
+      spec: "{{ envoy_gateway_proxy_spec }}"
+
 - name: Create GatewayClass
   run_once: true
   kubernetes.core.k8s:

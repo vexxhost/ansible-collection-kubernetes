@@ -244,6 +244,23 @@
     vars:
       cert_manager_helm_chart_version: v1.15.5
 
+- job:
+    name: ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+    parent: ansible-collection-kubernetes-molecule-cert-manager
+    vars:
+      cert_manager_helm_chart_repository: oci://quay.io/jetstack/charts/cert-manager
+      cert_manager_helm_chart_version: v1.21.3
+      cert_manager_gateway_api_enabled: true
+
+- job:
+    name: ansible-collection-kubernetes-molecule-envoy-gateway
+    parent: ansible-collection-kubernetes-molecule
+    files:
+      - roles/envoy_gateway/.*
+      - extensions/molecule/envoy-gateway/.*
+    vars:
+      molecule_scenario: envoy-gateway
+
 - project:
     merge-mode: squash-merge
     check:
@@ -264,6 +281,8 @@
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
+        - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+        - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-test
         - pre-commit
     gate:
@@ -283,5 +302,7 @@
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
+        - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+        - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-test
         - pre-commit

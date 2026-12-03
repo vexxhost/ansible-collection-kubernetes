@@ -11,6 +11,8 @@ cert_manager_helm_values: {}
 
 cert_manager_node_selector: {}
 
+cert_manager_gateway_api_enabled: false
+
 cert_manager_image_tag: "{{ cert_manager_helm_chart_version }}"
 cert_manager_image_cli: "quay.io/jetstack/cert-manager-ctl:{{ cert_manager_image_tag }}"
 cert_manager_image_controller: "quay.io/jetstack/cert-manager-controller:{{ cert_manager_image_tag }}"

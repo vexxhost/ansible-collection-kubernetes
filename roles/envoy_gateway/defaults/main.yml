@@ -14,7 +14,11 @@ envoy_gateway_gateway_class_name: eg
 
 envoy_gateway_gateway_class_spec: {}
 
+envoy_gateway_proxy_name: "{{ envoy_gateway_gateway_class_name }}-proxy"
+envoy_gateway_proxy_spec: {}
+
 envoy_gateway_node_selector: {}
 
-envoy_gateway_image: "docker.io/envoyproxy/gateway:v1.7.0"
-envoy_gateway_ratelimit_image: "docker.io/envoyproxy/ratelimit:3fb70258"
+envoy_gateway_image: "docker.io/envoyproxy/gateway:v1.10.0"
+envoy_gateway_ratelimit_image: "docker.io/envoyproxy/ratelimit:5ae0682e"
+envoy_gateway_proxy_image: ""

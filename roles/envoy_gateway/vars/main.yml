@@ -9,6 +9,8 @@ _envoy_gateway_helm_values:
         image: "{{ envoy_gateway_image }}"
       ratelimit:
         image: "{{ envoy_gateway_ratelimit_image }}"
+      envoyProxy:
+        image: "{{ envoy_gateway_proxy_image }}"
   deployment:
     envoyGateway:
       image:
@@ -23,5 +25,19 @@ _envoy_gateway_helm_values:
     pod:
       nodeSelector: "{{ envoy_gateway_node_selector }}"
 
-_envoy_gateway_gateway_class_spec:
-  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+_envoy_gateway_gateway_class_spec: >-
+  {{
+    {'controllerName': 'gateway.envoyproxy.io/gatewayclass-controller'}
+    | combine(
+        {
+          'parametersRef': {
+            'group': 'gateway.envoyproxy.io',
+            'kind': 'EnvoyProxy',
+            'name': envoy_gateway_proxy_name,
+            'namespace': envoy_gateway_helm_release_namespace,
+          }
+        }
+        if envoy_gateway_proxy_spec | length > 0
+        else {}
+      )
+  }}
