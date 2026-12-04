@@ -222,6 +222,15 @@
         cilium_encryption_type: ipsec
 
 - job:
+    name: ansible-collection-kubernetes-molecule-cilium-upgrade
+    parent: ansible-collection-kubernetes-molecule-ha
+    files:
+      - roles/cilium/.*
+      - extensions/molecule/cilium-upgrade/.*
+    vars:
+      molecule_scenario: cilium-upgrade
+
+- job:
     name: ansible-collection-kubernetes-molecule-helm
     parent: ansible-collection-kubernetes-molecule
     vars:
@@ -271,6 +280,7 @@
         - ansible-collection-kubernetes-molecule-download-binaries
         - ansible-collection-kubernetes-molecule-ha
         - ansible-collection-kubernetes-molecule-ha-ipsec
+        - ansible-collection-kubernetes-molecule-cilium-upgrade
         - ansible-collection-kubernetes-molecule-helm
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
@@ -291,6 +301,7 @@
         - ansible-collection-kubernetes-molecule-download-binaries
         - ansible-collection-kubernetes-molecule-ha
         - ansible-collection-kubernetes-molecule-ha-ipsec
+        - ansible-collection-kubernetes-molecule-cilium-upgrade
         - ansible-collection-kubernetes-molecule-helm
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5

@@ -10,6 +10,21 @@ cilium_image_tag: "v{{ cilium_helm_chart_version }}"
 cilium_node_image: quay.io/cilium/cilium:{{ cilium_image_tag }}
 cilium_operator_image: quay.io/cilium/operator-generic:{{ cilium_image_tag }}
 
+# Optional standalone Cilium Envoy DaemonSet overrides.
+# Leave cilium_envoy_enabled null to follow the chart default (controlled by
+# cilium_upgrade_compatibility), and leave cilium_envoy_image empty to use
+# the chart's matched Envoy image.
+cilium_envoy_enabled: ~
+cilium_envoy_image: ""
+
+# Pin MTU explicitly (> 0) to bypass Cilium's runtime lowest-interface MTU
+# auto-detection on multi-NIC hosts.
+cilium_mtu: 0
+
+# Optional Cilium upgradeCompatibility minor version (e.g. "1.14") to preserve
+# earlier chart defaults across upgrades.
+cilium_upgrade_compatibility: ""
+
 # With kubernetes_remove_kube_proxy set to 'true' configure Cilium to replace kube-proxy.
 # If set to 'false', Cilium will not replace kube-proxy.
 cilium_replace_kube_proxy: "{{ kubernetes_remove_kube_proxy | default(false) }}"

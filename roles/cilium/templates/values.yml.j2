@@ -7,6 +7,19 @@ hubble:
 routingMode: tunnel
 tunnelProtocol: geneve
 tunnelPort: 6082
+{% if cilium_mtu | int > 0 %}
+MTU: {{ cilium_mtu | int }}
+{% endif %}
+{% if cilium_envoy_enabled is not none or cilium_envoy_image | length > 0 %}
+envoy:
+{% if cilium_envoy_enabled is not none %}
+  enabled: {{ cilium_envoy_enabled | bool | lower }}
+{% endif %}
+{% if cilium_envoy_image | length > 0 %}
+  image:
+    override: "{{ cilium_envoy_image }}"
+{% endif %}
+{% endif %}
 {% if cilium_encryption_enabled | bool %}
 encryption:
   enabled: true
@@ -33,9 +46,12 @@ ipam:
   operator:
     clusterPoolIPv4PodCIDRList:
       - "{{ cilium_ipv4_cidr | default('10.0.0.0/8') }}"
+kubeProxyReplacement: "{{ cilium_replace_kube_proxy | bool | lower }}"
 {% if cilium_replace_kube_proxy %}
 k8sServiceHost: "{{ kubernetes_hostname }}"
 k8sServicePort: 6443
-kubeProxyReplacement: "true"
 kubeProxyReplacementHealthzBindAddr: "0.0.0.0:10256"
+{% endif %}
+{% if cilium_upgrade_compatibility | length > 0 %}
+upgradeCompatibility: "{{ cilium_upgrade_compatibility }}"
 {% endif %}
