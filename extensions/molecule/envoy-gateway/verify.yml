@@ -95,7 +95,11 @@
       until:
         - _eg_pods.resources | length > 0
         - _eg_pods.resources[0].status.phase == "Running"
-        - (_eg_pods.resources[0].status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | list | first | default('False')) == 'True'
+        - >-
+          (_eg_pods.resources[0].status.conditions
+           | selectattr('type', 'equalto', 'Ready')
+           | map(attribute='status')
+           | list | first | default('False')) == 'True'
       retries: 40
       delay: 5
 
@@ -128,4 +132,7 @@
         that:
           - "'Protocol version: TLSv1.3' in _pqc_handshake.stdout"
           - "'Negotiated TLS1.3 group: X25519MLKEM768' in _pqc_handshake.stdout"
-          - "'Negotiated TLS1.3 group: X25519' in _classical_handshake.stdout"
+          - "'Protocol version: TLSv1.3' in _classical_handshake.stdout"
+          - >-
+            'Peer Temp Key: X25519' in _classical_handshake.stdout
+            or 'Negotiated TLS1.3 group: X25519' in _classical_handshake.stdout
