@@ -1,4 +1,4 @@
-# Copyright (c) 2025 VEXXHOST, Inc.
+# Copyright (c) 2026 VEXXHOST, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 ---
@@ -6,11 +6,26 @@
   run_once: true
   kubernetes.core.helm:
     name: "{{ envoy_gateway_helm_release_name }}"
-    chart_ref: "{{ envoy_gateway_helm_chart_ref }}"
+    chart_ref: "{{ envoy_gateway_helm_chart_repository }}"
+    chart_version: "{{ envoy_gateway_helm_chart_version }}"
     release_namespace: "{{ envoy_gateway_helm_release_namespace }}"
     create_namespace: true
     kubeconfig: /etc/kubernetes/admin.conf
     values: "{{ _envoy_gateway_helm_values | combine(envoy_gateway_helm_values, recursive=True) }}"
+
+- name: Create EnvoyProxy configuration
+  run_once: true
+  when: envoy_gateway_proxy_spec | length > 0
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: /etc/kubernetes/admin.conf
+    definition:
+      apiVersion: gateway.envoyproxy.io/v1alpha1
+      kind: EnvoyProxy
+      metadata:
+        name: "{{ envoy_gateway_proxy_name }}"
+        namespace: "{{ envoy_gateway_helm_release_namespace }}"
+      spec: "{{ envoy_gateway_proxy_spec }}"
 
 - name: Create GatewayClass
   run_once: true

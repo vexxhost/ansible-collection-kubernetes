@@ -1,0 +1,138 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+- name: Verify Envoy Gateway hybrid PQC TLS
+  hosts: all
+  become: true
+  vars:
+    envoy_gateway_helm_release_name: envoy-gateway
+    envoy_gateway_helm_release_namespace: envoy-gateway-system
+  tasks:
+    - name: Get Helm release info
+      kubernetes.core.helm_info:
+        name: "{{ envoy_gateway_helm_release_name }}"
+        release_namespace: "{{ envoy_gateway_helm_release_namespace }}"
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _eg_release
+
+    - name: Assert Envoy Gateway release is deployed
+      ansible.builtin.assert:
+        that:
+          - _eg_release.status.status | lower == "deployed"
+
+    - name: Generate self-signed test TLS certificate
+      ansible.builtin.command:
+        cmd: >-
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1
+          -nodes -keyout /tmp/pqc-test.key -out /tmp/pqc-test.crt
+          -days 1 -subj "/CN=pqc-test.local"
+          -addext "subjectAltName=DNS:pqc-test.local"
+        creates: /tmp/pqc-test.crt
+
+    - name: Slurp test TLS certificate and key
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - /tmp/pqc-test.crt
+        - /tmp/pqc-test.key
+      register: _pqc_cert_files
+
+    - name: Create TLS secret and Gateway for PQC handshake verification
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: /etc/kubernetes/admin.conf
+        definition:
+          - apiVersion: v1
+            kind: Secret
+            metadata:
+              name: pqc-test-tls
+              namespace: default
+            type: kubernetes.io/tls
+            data:
+              tls.crt: "{{ _pqc_cert_files.results[0].content }}"
+              tls.key: "{{ _pqc_cert_files.results[1].content }}"
+          - apiVersion: gateway.networking.k8s.io/v1
+            kind: Gateway
+            metadata:
+              name: pqc-test-gateway
+              namespace: default
+            spec:
+              gatewayClassName: eg
+              listeners:
+                - name: https
+                  protocol: HTTPS
+                  port: 443
+                  hostname: pqc-test.local
+                  tls:
+                    mode: Terminate
+                    certificateRefs:
+                      - name: pqc-test-tls
+
+    - name: Wait for Envoy Proxy service for pqc-test-gateway
+      kubernetes.core.k8s_info:
+        kind: Service
+        namespace: "{{ envoy_gateway_helm_release_namespace }}"
+        label_selectors:
+          - gateway.envoyproxy.io/owning-gateway-name=pqc-test-gateway
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _eg_svc
+      until:
+        - _eg_svc.resources | length > 0
+        - _eg_svc.resources[0].spec.clusterIP is defined
+        - _eg_svc.resources[0].spec.clusterIP != "None"
+      retries: 30
+      delay: 5
+
+    - name: Wait for Envoy Proxy pod to be ready
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: "{{ envoy_gateway_helm_release_namespace }}"
+        label_selectors:
+          - gateway.envoyproxy.io/owning-gateway-name=pqc-test-gateway
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _eg_pods
+      until:
+        - _eg_pods.resources | length > 0
+        - _eg_pods.resources[0].status.phase == "Running"
+        - >-
+          (_eg_pods.resources[0].status.conditions
+           | selectattr('type', 'equalto', 'Ready')
+           | map(attribute='status')
+           | list | first | default('False')) == 'True'
+      retries: 40
+      delay: 5
+
+    - name: Verify X25519MLKEM768 hybrid PQC key exchange
+      ansible.builtin.shell:
+        cmd: >-
+          openssl s_client
+          -connect {{ _eg_svc.resources[0].spec.clusterIP }}:443
+          -servername pqc-test.local
+          -brief </dev/null 2>&1
+      register: _pqc_handshake
+      changed_when: false
+      retries: 10
+      delay: 3
+      until: "'Negotiated TLS1.3 group: X25519MLKEM768' in _pqc_handshake.stdout"
+
+    - name: Verify classical X25519 fallback
+      ansible.builtin.shell:
+        cmd: >-
+          openssl s_client
+          -connect {{ _eg_svc.resources[0].spec.clusterIP }}:443
+          -servername pqc-test.local
+          -groups X25519
+          -brief </dev/null 2>&1
+      register: _classical_handshake
+      changed_when: false
+
+    - name: Assert both hybrid PQC and classical fallback succeeded
+      ansible.builtin.assert:
+        that:
+          - "'Protocol version: TLSv1.3' in _pqc_handshake.stdout"
+          - "'Negotiated TLS1.3 group: X25519MLKEM768' in _pqc_handshake.stdout"
+          - "'Protocol version: TLSv1.3' in _classical_handshake.stdout"
+          - >-
+            'Peer Temp Key: X25519' in _classical_handshake.stdout
+            or 'Negotiated TLS1.3 group: X25519' in _classical_handshake.stdout
