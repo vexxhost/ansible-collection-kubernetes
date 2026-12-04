@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.0.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v3.6.0...v4.0.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* the vexxhost.kubernetes.haproxy, vexxhost.kubernetes.keepalived and vexxhost.kubernetes.flux roles have been removed. Use vexxhost.kubernetes.kube_vip for the control plane VIP.
+
+### Features
+
+* **cert_manager:** add v1.21 support with Gateway API integration ([#377](https://github.com/vexxhost/ansible-collection-kubernetes/issues/377)) ([9f1097c](https://github.com/vexxhost/ansible-collection-kubernetes/commit/9f1097c2249b9fab3b67780b56c348f6cfb8310e))
+* **envoy_gateway:** switch to OCI chart and upgrade to v1.10.0 ([#376](https://github.com/vexxhost/ansible-collection-kubernetes/issues/376)) ([a5a53ee](https://github.com/vexxhost/ansible-collection-kubernetes/commit/a5a53ee75895686edb89a84f6fa6b61c084e22c6))
+
+
+### Miscellaneous Chores
+
+* drop unused haproxy, keepalived and flux roles ([#373](https://github.com/vexxhost/ansible-collection-kubernetes/issues/373)) ([82da2f8](https://github.com/vexxhost/ansible-collection-kubernetes/commit/82da2f89f75403f3bdac91e0085010cbbc9422fb))
+
 ## [3.6.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v3.5.1...v3.6.0) (2026-12-01)
 
 
