@@ -212,6 +212,16 @@
         kubernetes_hostname: "{{ hostvars['controller-1'].ansible_facts['default_ipv4'].address }}"
 
 - job:
+    name: ansible-collection-kubernetes-molecule-ha-ipsec
+    parent: ansible-collection-kubernetes-molecule-ha
+    files:
+      - roles/cilium/.*
+    group-vars:
+      all:
+        cilium_encryption_enabled: true
+        cilium_encryption_type: ipsec
+
+- job:
     name: ansible-collection-kubernetes-molecule-helm
     parent: ansible-collection-kubernetes-molecule
     vars:
@@ -260,6 +270,7 @@
         - ansible-collection-kubernetes-molecule-cluster-upgrade-resize-guard
         - ansible-collection-kubernetes-molecule-download-binaries
         - ansible-collection-kubernetes-molecule-ha
+        - ansible-collection-kubernetes-molecule-ha-ipsec
         - ansible-collection-kubernetes-molecule-helm
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
@@ -279,6 +290,7 @@
         - ansible-collection-kubernetes-molecule-cluster-upgrade-resize-guard
         - ansible-collection-kubernetes-molecule-download-binaries
         - ansible-collection-kubernetes-molecule-ha
+        - ansible-collection-kubernetes-molecule-ha-ipsec
         - ansible-collection-kubernetes-molecule-helm
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
