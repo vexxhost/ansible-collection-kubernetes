@@ -105,6 +105,31 @@ func main() {
 				panic(err)
 			}
 		}
+		// Simulate BoltDB copy-on-write page retirement: create an overflow
+		// container and update its labels so bbolt retires the old pages onto
+		// the freelist while keeping the live record on new pages.
+		retiredEntry := entry{ID: "c-retired-cow", OldHash: hexHash(r, 8), NewHash: hexHash(r, 7)}
+		plan = append(plan, retiredEntry)
+		retiredMeta := metadataJSON(retiredEntry.ID, retiredEntry.OldHash, 6000)
+		retiredSpec := []byte(fmt.Sprintf(`{"ociVersion":"1.2.0","pad":"%s","annotations":{"io.kubernetes.container.hash":"%s"}}`, strings.Repeat("y", 5000), retiredEntry.OldHash))
+		retiredContainer := containers.Container{
+			ID:         retiredEntry.ID,
+			Runtime:    containers.RuntimeInfo{Name: "io.containerd.runc.v2"},
+			Spec:       &anypb.Any{TypeUrl: "types.containerd.io/opencontainers/runtime-spec/1/Spec", Value: retiredSpec},
+			Extensions: map[string]typeurl.Any{ext: &anypb.Any{TypeUrl: "github.com/containerd/cri/pkg/store/container/Metadata", Value: retiredMeta}},
+			Labels:     map[string]string{"io.kubernetes.container.name": retiredEntry.ID},
+		}
+		if _, err := store.Create(ctx, retiredContainer); err != nil {
+			panic(err)
+		}
+		updated, err := store.Get(ctx, retiredEntry.ID)
+		if err != nil {
+			panic(err)
+		}
+		updated.Labels["updated"] = "1"
+		if _, err := store.Update(ctx, updated); err != nil {
+			panic(err)
+		}
 		out, _ := json.Marshal(plan)
 		os.WriteFile(planPath, out, 0644)
 	case "verify":
@@ -145,5 +170,8 @@ func main() {
 			}
 		}
 		fmt.Printf("verified %d containers, %d bad\n", len(plan), bad)
+		if bad > 0 {
+			os.Exit(1)
+		}
 	}
 }
