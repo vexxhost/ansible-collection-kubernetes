@@ -50,6 +50,8 @@ CONTAINERD_METADATA_DB = "/var/lib/containerd/io.containerd.metadata.v1.bolt/met
 BOLT_MAGIC = 0xED0CDAED
 BOLT_PAGE_HEADER = struct.Struct("<QHHI")
 BOLT_LEAF_ELEMENT = struct.Struct("<IIII")
+BOLT_BRANCH_ELEMENT = struct.Struct("<IIQ")
+BOLT_META = struct.Struct("<IIIIQQQQQQ")
 BOLT_BRANCH_PAGE = 0x01
 BOLT_LEAF_PAGE = 0x02
 BOLT_META_PAGE = 0x04
@@ -343,48 +345,94 @@ def bolt_page_size(data):
     return page_size
 
 
+def _bolt_root(data, page_size):
+    metadata = []
+    for page_id in (0, 1):
+        offset = page_id * page_size
+        number, flags, _, _ = BOLT_PAGE_HEADER.unpack_from(data, offset)
+        if number != page_id or flags != BOLT_META_PAGE:
+            continue
+        start = offset + BOLT_PAGE_HEADER.size
+        magic, version, size, _, root, _, _, high_water, txid, checksum = (
+            BOLT_META.unpack_from(data, start)
+        )
+        calculated = 0xCBF29CE484222325
+        for byte in data[start : start + BOLT_META.size - 8]:
+            calculated = ((calculated ^ byte) * 0x100000001B3) & ((1 << 64) - 1)
+        if (magic, version, size, checksum) == (BOLT_MAGIC, 2, page_size, calculated):
+            metadata.append((txid, root, high_water))
+    if not metadata:
+        raise MigrationError("no valid BoltDB metadata pages")
+    _, root, high_water = max(metadata)
+    if high_water > len(data) // page_size:
+        raise MigrationError("BoltDB high-water mark exceeds the database")
+    return root, high_water
+
+
 def rewrite_database(data, replacements):
-    """Return (data, counts) with hash annotations replaced in a BoltDB file."""
+    """Return (data, counts) with hash annotations replaced in live records."""
     page_size = bolt_page_size(data)
+    root, high_water = _bolt_root(data, page_size)
     tokens = _tokens(replacements)
     counts = {old: 0 for old in replacements}
     updated = bytearray(data)
+    pending = [root]
+    visited = set()
 
-    offset = 0
-    while offset < len(updated):
-        page_id, flags, count, overflow = BOLT_PAGE_HEADER.unpack_from(updated, offset)
-        page_end = offset + (overflow + 1) * page_size
-        # NOTE: Unused pages can hold stale bytes, so only trust headers that
-        #       carry their own page id and a known page type.
+    # BoltDB is copy-on-write. Retired pages can still contain valid-looking
+    # records, so follow the current transaction's tree instead of scanning.
+    while pending:
+        page_id = pending.pop()
+        if not 2 <= page_id < high_water or page_id in visited:
+            raise MigrationError(f"invalid reachable BoltDB page {page_id}")
+        offset = page_id * page_size
+        number, flags, count, overflow = BOLT_PAGE_HEADER.unpack_from(updated, offset)
+        pages = range(page_id, page_id + overflow + 1)
+        end = pages.stop * page_size
         if (
-            page_id != offset // page_size
-            or flags
-            not in (
-                BOLT_BRANCH_PAGE,
-                BOLT_LEAF_PAGE,
-                BOLT_META_PAGE,
-                BOLT_FREELIST_PAGE,
-            )
-            or page_end > len(updated)
+            number != page_id
+            or pages.stop > high_water
+            or visited.intersection(pages)
+            or flags not in (BOLT_BRANCH_PAGE, BOLT_LEAF_PAGE)
+            or offset + BOLT_PAGE_HEADER.size + count * BOLT_LEAF_ELEMENT.size > end
         ):
-            offset += page_size
-            continue
-
-        if flags == BOLT_LEAF_PAGE and count:
-            _rewrite_leaf_page(updated, offset, page_end, count, tokens, counts)
-        offset = page_end
+            raise MigrationError(f"invalid reachable BoltDB page {page_id}")
+        visited.update(pages)
+        if flags == BOLT_BRANCH_PAGE:
+            for index in range(count):
+                start = (
+                    offset + BOLT_PAGE_HEADER.size + index * BOLT_BRANCH_ELEMENT.size
+                )
+                _, _, child = BOLT_BRANCH_ELEMENT.unpack_from(updated, start)
+                pending.append(child)
+        else:
+            pending.extend(
+                _rewrite_leaf_page(updated, offset, end, count, tokens, counts)
+            )
 
     return bytes(updated), counts
 
 
 def _rewrite_leaf_page(page, start, end, count, tokens, counts):
-    # NOTE: Pages that do not parse as live leaf pages (for example, stale
-    #       free pages) are left untouched.
     elements, changed = _rewrite_elements(
         page, start, end, count, tokens, counts, False
     )
+    if elements is None:
+        raise MigrationError("invalid reachable BoltDB leaf page")
+    children = []
+    for _, flags, key, value in elements:
+        for old, old_token, _ in tokens:
+            if old_token in key or old_token in value:
+                raise MigrationError(f"hash left in a live BoltDB record: {old}")
+        if flags & BOLT_BUCKET_LEAF:
+            if len(value) < 16:
+                raise MigrationError("invalid BoltDB bucket header")
+            root = struct.unpack_from("<Q", value)[0]
+            if root:
+                children.append(root)
     if changed:
         _pack_elements(page, start, end, elements)
+    return children
 
 
 def apply(migrations, db_path=CONTAINERD_METADATA_DB):
@@ -405,9 +453,6 @@ def apply(migrations, db_path=CONTAINERD_METADATA_DB):
     missing = sorted(old for old, found in counts.items() if not found)
     if missing:
         raise MigrationError(f"hashes not found in the database: {missing}")
-    leftover = [old for old, token, _ in _tokens(replacements) if token in rewritten]
-    if leftover:
-        raise MigrationError(f"hashes left in the database: {sorted(leftover)}")
 
     backup = f"{db_path}.pre-kubelet-hash-migration-{time.strftime('%Y%m%d%H%M%S')}"
     shutil.copy2(db_path, backup)

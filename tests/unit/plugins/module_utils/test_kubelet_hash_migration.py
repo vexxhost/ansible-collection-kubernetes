@@ -110,12 +110,48 @@ def metadata_any(hash_value):
     return migration.encode_any(b"example.com/Metadata", payload)
 
 
-def build_database(elements):
-    meta = struct.pack("<QHHI", 0, migration.BOLT_META_PAGE, 0, 0)
-    meta += struct.pack("<IIII", migration.BOLT_MAGIC, 2, PAGE_SIZE, 0)
-    pages = [meta.ljust(PAGE_SIZE, b"\0"), b"\0" * PAGE_SIZE]
+def build_database(elements, retired=b""):
+    page_count = 4 if retired else 3
+    pages = []
+    for txid in (0, 1):
+        meta = struct.pack(
+            "<IIIIQQQQQ",
+            migration.BOLT_MAGIC,
+            2,
+            PAGE_SIZE,
+            0,
+            2,
+            0,
+            (1 << 64) - 1,
+            page_count,
+            txid,
+        )
+        checksum = 0xCBF29CE484222325
+        for byte in meta:
+            checksum = ((checksum ^ byte) * 0x100000001B3) & ((1 << 64) - 1)
+        header = struct.pack("<QHHI", txid, migration.BOLT_META_PAGE, 0, 0)
+        pages.append(
+            (header + meta + struct.pack("<Q", checksum)).ljust(PAGE_SIZE, b"\0")
+        )
     pages.append(build_page(2, elements).ljust(PAGE_SIZE, b"\0"))
+    if retired:
+        pages.append(retired.ljust(PAGE_SIZE, b"\0"))
     return b"".join(pages)
+
+
+def test_apply_ignores_retired_pages_with_old_hashes(tmp_path):
+    old, new = "abc1234", "deadbeef"
+    retired = build_page(3, [(0, b"retired", metadata_any(old))]) + metadata_any(old)
+    db_path = tmp_path / "meta.db"
+    original = build_database([(0, b"live", metadata_any(old))], retired=retired)
+    db_path.write_bytes(original)
+
+    assert migration.apply([{"old_hash": old, "new_hash": new}], str(db_path))[
+        "replacements"
+    ] == {old: 1}
+    rewritten = db_path.read_bytes()
+    assert rewritten[3 * PAGE_SIZE :] == original[3 * PAGE_SIZE :]
+    assert new.encode() in read_page(rewritten, 2 * PAGE_SIZE)[0][2]
 
 
 def test_rewrite_database_handles_values_and_inline_buckets():
