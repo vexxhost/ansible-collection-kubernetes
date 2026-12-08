@@ -60,7 +60,9 @@
       delegate_to: "{{ kubernetes_kubelet_upgrade_host }}"
       changed_when: true
       ansible.builtin.command:
-        cmd: kubeadm upgrade node {{ kubernetes_kubeadm_upgrade_args }}
+        cmd: >-
+          kubeadm upgrade node {{ 'phase kubelet-config' if kubernetes_kubelet_upgrade_control_plane | bool else '' }}
+          {{ kubernetes_kubeadm_upgrade_args }}
       register: kubernetes_kubelet_upgrade_kubeadm
       retries: 3
       delay: 10
@@ -167,6 +169,7 @@
     #       the kubelet replaces it, and a new API server answers 403 until it
     #       has loaded its RBAC roles, so retry on errors as well.
     - name: Wait for the node to be ready
+      when: not ansible_check_mode
       delegate_to: "{{ kubernetes_bootstrap_node | default(groups[kubernetes_control_plane_group][0]) }}"
       kubernetes.core.k8s_info:
         kubeconfig: /etc/kubernetes/admin.conf
@@ -182,6 +185,7 @@
           kubernetes_kubelet_upgrade_node.resources[0].status.conditions
           | selectattr('type', 'equalto', 'Ready')
           | map(attribute='status') | first | default('False') == 'True'
+        - kubernetes_kubelet_upgrade_node.resources[0].status.nodeInfo.kubeletVersion | regex_replace('^v', '') == kubernetes_version
 
     - name: Wait for the control plane after restarting its kubelet
       when: kubernetes_kubelet_upgrade_control_plane | bool
