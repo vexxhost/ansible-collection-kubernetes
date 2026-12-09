@@ -4,6 +4,9 @@
 ---
 _cluster_api_environment: |
   {% set res = {'CLUSTER_TOPOLOGY': 'true', 'EXP_CLUSTER_RESOURCE_SET': 'true'} -%}
+  {% if cluster_api_runtime_sdk | bool %}
+  {%   set _ = res.update({'EXP_RUNTIME_SDK': 'true'}) %}
+  {% endif %}
   {% if cluster_api_github_token %}
   {%   set _ = res.update({'GITHUB_TOKEN': cluster_api_github_token}) %}
   {% endif %}
@@ -31,10 +34,14 @@ _cluster_api_providers: |
      'version': cluster_api_infrastructure_version, 'components': 'infrastructure-components.yaml'},
   ] -%}
   {% for addon in cluster_api_addon_providers %}
-  {%   set _ = providers.append({'name': addon.name, 'type': 'AddonProvider',
-                                 'label': 'addon-' ~ addon.name,
-                                 'version': addon.version | string | regex_replace('^v', ''),
-                                 'components': 'addon-components.yaml', 'url': addon.url | default(none)}) %}
+  {%   set entry = {'name': addon.name, 'type': 'AddonProvider',
+                    'label': 'addon-' ~ addon.name,
+                    'version': addon.version | string | regex_replace('^v', ''),
+                    'components': 'addon-components.yaml', 'url': addon.url | default(none)} %}
+  {%   if 'extension_config' in addon %}
+  {%     set _ = entry.update({'extension_config': addon.extension_config}) %}
+  {%   endif %}
+  {%   set _ = providers.append(entry) %}
   {% endfor %}
   {% set res = [] -%}
   {% for provider in providers %}
