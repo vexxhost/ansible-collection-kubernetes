@@ -10,6 +10,18 @@ kubernetes_kubeadm_api_version: >-
     'v1beta4'
   }}
 
+# Validated and default kubeadm image repositories
+kubernetes_kubeadm_default_image_repository: >-
+  {{ 'registry.k8s.io' if kubernetes_version is version('1.25.0', '>=') else 'k8s.gcr.io' }}
+kubernetes_kubeadm_image_repository_config: >-
+  {{
+    {}
+    | vexxhost.kubernetes.kubeadm_image_repository(
+        kubernetes_image_repository,
+        kubernetes_kubeadm_default_image_repository
+      )
+  }}
+
 # Component arguments rendered into the kubeadm configuration (see the
 # vexxhost.kubernetes.kubeadm_args filter for the format).
 kubernetes_kubeadm_kubelet_args: >-

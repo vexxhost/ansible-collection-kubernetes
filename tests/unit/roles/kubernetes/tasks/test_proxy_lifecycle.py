@@ -5,9 +5,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from ansible.plugins.filter.core import combine
+from ansible.plugins.filter.core import combine, to_bool
 from ansible_collections.vexxhost.kubernetes.plugins.filter.kubeadm_cluster_args import (
     kubeadm_cluster_args,
+)
+from ansible_collections.vexxhost.kubernetes.plugins.filter.kubeadm_image_repository import (
+    kubeadm_image_repository,
 )
 from jinja2.nativetypes import NativeEnvironment
 
@@ -27,8 +30,11 @@ def test_existing_proxy_intent_is_enforced_without_replacing_other_fields(proxy)
         t for t in tasks if t["name"].startswith("Update the component arguments")
     )
     env = NativeEnvironment()
-    env.filters.update(combine=combine, bool=bool)
+    env.filters.update(combine=combine, bool=to_bool)
     env.filters["vexxhost.kubernetes.kubeadm_cluster_args"] = kubeadm_cluster_args
+    env.filters["vexxhost.kubernetes.kubeadm_image_repository"] = (
+        kubeadm_image_repository
+    )
     original = {
         "apiVersion": "kubeadm.k8s.io/v1beta4",
         "kind": "ClusterConfiguration",
@@ -45,6 +51,8 @@ def test_existing_proxy_intent_is_enforced_without_replacing_other_fields(proxy)
         kubernetes_kubeadm_api_server_args={},
         kubernetes_kubeadm_controller_manager_args={},
         kubernetes_kubeadm_scheduler_args={},
+        kubernetes_image_repository="registry.k8s.io",
+        kubernetes_kubeadm_default_image_repository="registry.k8s.io",
     )
     assert result["proxy"] == {"disabled": True}
     assert result["networking"] == original["networking"]
