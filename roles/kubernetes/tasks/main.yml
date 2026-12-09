@@ -31,16 +31,42 @@
   when: inventory_hostname not in groups[kubernetes_control_plane_group]
   ansible.builtin.include_tasks: nodes.yml
 
+# NOTE: Target the first control-plane host in play order directly instead of
+#       run_once so group_vars/controllers overrides and kubernetes_bootstrap_node
+#       are always evaluated in a control-plane host context.
+- name: Finish DNS reconciliation before upgrading kubelets
+  when: >-
+    inventory_hostname == (
+      ansible_play_hosts
+      | select('in', groups[kubernetes_control_plane_group])
+      | list | first | default('')
+    )
+  ansible.builtin.include_tasks: coredns-upgrade.yml
+  vars:
+    kubernetes_coredns_wait_for_rollout: "{{ kubernetes_upgrade_check_upgrade_required | default(false) | bool }}"
+
 # NOTE: Upgrade one node at a time, control plane nodes first, and wait for
 #       each node (and the control plane) to be healthy before the next one.
+#       Run in a control-plane host's context when controllers are in the play
+#       so controller group_vars and kubernetes_bootstrap_node remain in scope.
 - name: Upgrade the kubelets one node at a time
   when: kubernetes_kubelet_upgrade | bool
-  run_once: true
   ansible.builtin.include_tasks: kubelet-upgrade-node.yml
   loop: >-
     {{
-      (ansible_play_hosts | select('in', groups[kubernetes_control_plane_group]) | list)
-      + (ansible_play_hosts | reject('in', groups[kubernetes_control_plane_group]) | list)
+      (
+        (ansible_play_hosts | select('in', groups[kubernetes_control_plane_group]) | list)
+        + (ansible_play_hosts | reject('in', groups[kubernetes_control_plane_group]) | list)
+      )
+      if inventory_hostname == (
+        (
+          ansible_play_hosts
+          | select('in', groups[kubernetes_control_plane_group])
+          | list
+        )
+        or ansible_play_hosts
+      )[0]
+      else []
     }}
   loop_control:
     loop_var: kubernetes_kubelet_upgrade_host
@@ -64,18 +90,3 @@
       kind: DaemonSet
     - api_version: v1
       kind: ConfigMap
-
-- name: Set node selector for CoreDNS components
-  run_once: true
-  delegate_to: "{{ kubernetes_bootstrap_node | default(groups[kubernetes_control_plane_group][0]) }}"
-  kubernetes.core.k8s:
-    definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: coredns
-        namespace: kube-system
-      spec:
-        template:
-          spec:
-            nodeSelector: "{{ kubernetes_coredns_node_selector }}"
