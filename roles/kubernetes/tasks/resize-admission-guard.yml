@@ -63,8 +63,33 @@
   vars:
     kubernetes_resize_admission_guard_delegate: >-
       {{ kubernetes_bootstrap_node | default(groups[kubernetes_control_plane_group][0]) }}
+    kubernetes_resize_admission_guard_inventory_nodes: >-
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_inventory_nodes }}
+    kubernetes_resize_admission_guard_node_name: >-
+      {{
+        kubernetes_resize_admission_guard_inventory_nodes[kubernetes_resize_admission_guard_delegate]
+        | default(hostvars[kubernetes_resize_admission_guard_delegate].kubelet_hostname)
+        | default(hostvars[kubernetes_resize_admission_guard_delegate].inventory_hostname_short)
+      }}
   delegate_to: "{{ kubernetes_resize_admission_guard_delegate }}"
   block:
+    - name: Read the Node for the resize admission probe
+      kubernetes.core.k8s_info:
+        kubeconfig: /etc/kubernetes/admin.conf
+        api_version: v1
+        kind: Node
+        name: "{{ kubernetes_resize_admission_guard_node_name }}"
+      register: kubernetes_resize_admission_guard_node
+
+    - name: Require a registered Node for the resize admission probe
+      ansible.builtin.assert:
+        that:
+          - kubernetes_resize_admission_guard_node.resources | length == 1
+        fail_msg: >-
+          Kubernetes Node {{ kubernetes_resize_admission_guard_node_name }} for
+          {{ kubernetes_resize_admission_guard_delegate }} is not registered.
+          The resize admission probe requires an existing Node.
+
     - name: Generate the resize admission enforcement probe name
       ansible.builtin.set_fact:
         kubernetes_resize_admission_guard_probe_name: >-
@@ -93,11 +118,7 @@
           spec:
             # Resize validation requires an existing assigned Node. The resize
             # request is server-side dry-run and this Pod is always removed.
-            nodeName: >-
-              {{
-                hostvars[kubernetes_resize_admission_guard_delegate].kubelet_hostname
-                | default(kubernetes_resize_admission_guard_delegate)
-              }}
+            nodeName: "{{ kubernetes_resize_admission_guard_node_name }}"
             restartPolicy: Never
             terminationGracePeriodSeconds: 0
             # Pre-GA kubelets do not report resize support for running
