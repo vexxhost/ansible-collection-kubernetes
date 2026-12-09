@@ -99,6 +99,20 @@
     label: "{{ item.name }}"
   register: _cluster_api_addon_extension_configs
 
+- name: Ensure configured add-on ExtensionConfig manifests exist
+  run_once: true
+  when: cluster_api_runtime_sdk | bool
+  ansible.builtin.assert:
+    that:
+      - item.item.extension_config | length > 0
+      - item.stat.exists
+    fail_msg: >-
+      Configured extension_config '{{ item.item.extension_config }}' for
+      add-on '{{ item.item.name }}' was not found on the target host.
+  loop: "{{ _cluster_api_addon_extension_configs.results | default([]) | selectattr('item.extension_config', 'defined') | selectattr('item.extension_config', 'string') | list }}" # yamllint disable-line rule:line-length
+  loop_control:
+    label: "{{ item.item.name }}"
+
 - name: Apply add-on ExtensionConfig manifests
   run_once: true
   when: cluster_api_runtime_sdk | bool

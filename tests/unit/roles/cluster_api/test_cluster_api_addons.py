@@ -117,6 +117,53 @@ def test_cluster_api_providers_includes_helm_and_cni_addons():
     assert "extension_config" not in by_label["addon-cni"]
 
 
+def test_cluster_api_providers_preserves_explicit_extension_config():
+    vars_data = _load_yaml("vars/main.yml")
+    rendered = (
+        _jinja_env()
+        .from_string(vars_data["_cluster_api_providers"])
+        .render(
+            cluster_api_provider_path="/var/lib/cluster-api/providers",
+            cluster_api_core_provider="cluster-api",
+            cluster_api_core_version="1.13.2",
+            cluster_api_bootstrap_provider="kubeadm",
+            cluster_api_bootstrap_version="1.13.2",
+            cluster_api_control_plane_provider="kubeadm",
+            cluster_api_control_plane_version="1.13.2",
+            cluster_api_infrastructure_provider="openstack",
+            cluster_api_infrastructure_version="0.14.4",
+            cluster_api_addon_providers=[
+                {"name": "cni", "version": "0.1.1", "extension_config": False},
+                {
+                    "name": "custom",
+                    "version": "1.0.0",
+                    "url": "https://example.com/addon-components.yaml",
+                    "extension_config": "/etc/cluster-api/custom-ext.yaml",
+                },
+            ],
+        )
+    )
+    providers = yaml.safe_load(rendered)
+    by_label = {p["label"]: p for p in providers}
+
+    assert by_label["addon-cni"]["extension_config"] is False
+    assert (
+        by_label["addon-custom"]["extension_config"]
+        == "/etc/cluster-api/custom-ext.yaml"
+    )
+
+
+def test_explicit_extension_config_existence_is_asserted_before_apply():
+    tasks = _load_yaml("tasks/patch.yml")
+    names = [t["name"] for t in tasks]
+    assert names.index("Check for add-on ExtensionConfig manifests") < names.index(
+        "Ensure configured add-on ExtensionConfig manifests exist"
+    )
+    assert names.index(
+        "Ensure configured add-on ExtensionConfig manifests exist"
+    ) < names.index("Apply add-on ExtensionConfig manifests")
+
+
 @pytest.mark.parametrize(
     "feature_gates_arg,expected_patches",
     [

@@ -37,7 +37,8 @@ existing core `capi-controller-manager` Deployment if its version did not
 change, and applies any `extensionconfig.yaml` located next to an add-on's
 local `addon-components.yaml` (waiting for `Discovered=True`). Set
 `extension_config: false` on an add-on entry to skip registering its
-`ExtensionConfig`, or set `extension_config` to a custom file path.
+`ExtensionConfig`, or set `extension_config` to a custom file path on the
+target host (the role fails if an explicit path does not exist).
 
 Add-ons are upgraded and get `cluster_api_node_selector` like the other
 providers. Use `clusterctl_config` to set add-on variables or to override
@@ -65,7 +66,7 @@ clusterctl_config:
 | Name | Versions | Requires | Description |
 |---|---|---|---|
 | [`csr-approver`][csr-approver] | `0.1.0` | Cluster API 1.11 or later | Approves kubelet serving certificate requests in workload clusters after checking them against the Machine addresses. |
-| [`helm`][caaph] | `0.6.6` | Cluster API 1.11 or later | Cluster API Add-on Provider for Helm (CAAPH), managing Helm releases on workload clusters via `HelmChartProxy` and `HelmReleaseProxy`. |
+| [`helm`][caaph] | `0.6.6` | Cluster API 1.11 or later | Cluster API Add-on Provider for Helm (CAAPH), managing Helm releases on workload clusters via `HelmChartProxy` and `HelmReleaseProxy`. Upstream CAAPH manifests do not include a `node-role.kubernetes.io/control-plane:NoSchedule` toleration, so target nodes must be untainted (which `vexxhost.kubernetes.kubernetes` does by default). |
 | [`cni`][cni-addon] | `0.1.1` | Cluster API 1.11 or later (1.12+ with `cluster_api_runtime_sdk: true` for upgrade hooks) and `helm` (`>= 0.6.2`) | Manages Cilium and Calico installation, adoption, and step-by-step upgrades on workload clusters via `ClusterCNI` and optional RuntimeSDK lifecycle hooks. |
 
 [addon-providers]: https://cluster-api.sigs.k8s.io/developer/providers/contracts/clusterctl

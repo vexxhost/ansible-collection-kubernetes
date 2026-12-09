@@ -27,7 +27,7 @@ cluster_api_control_plane_version: "{{ cluster_api_version }}"
 # ``url`` points to another ``addon-components.yaml``. When
 # ``cluster_api_runtime_sdk`` is enabled, any ``extensionconfig.yaml`` next to
 # the local ``addon-components.yaml`` is applied automatically unless
-# ``extension_config`` is set to ``false`` (or a custom path).
+# ``extension_config`` is set to ``false`` or a custom path on the target host.
 #
 # cluster_api_addon_providers:
 #   - name: csr-approver
