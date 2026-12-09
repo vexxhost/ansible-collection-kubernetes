@@ -155,6 +155,7 @@ def test_cluster_api_providers_preserves_explicit_extension_config():
 
 def test_explicit_extension_config_existence_is_asserted_before_apply():
     tasks = _load_yaml("tasks/patch.yml")
+    by_name = {t["name"]: t for t in tasks}
     names = [t["name"] for t in tasks]
     assert names.index("Check for add-on ExtensionConfig manifests") < names.index(
         "Ensure configured add-on ExtensionConfig manifests exist"
@@ -162,6 +163,85 @@ def test_explicit_extension_config_existence_is_asserted_before_apply():
     assert names.index(
         "Ensure configured add-on ExtensionConfig manifests exist"
     ) < names.index("Apply add-on ExtensionConfig manifests")
+
+    stat_task = by_name["Check for add-on ExtensionConfig manifests"]
+    assert stat_task["ansible.builtin.stat"]["follow"] is True
+
+    assert_task = by_name["Ensure configured add-on ExtensionConfig manifests exist"]
+    assert_loop_tmpl = _jinja_env().from_string(assert_task["loop"])
+    assert_that = [
+        _jinja_env().from_string("{{ " + cond + " }}")
+        for cond in assert_task["ansible.builtin.assert"]["that"]
+    ]
+
+    sample_results = [
+        {
+            "skipped": True,
+            "item": {"name": "cni-disabled", "extension_config": False},
+        },
+        {
+            "stat": {"exists": False},
+            "item": {"name": "helm-auto"},
+        },
+        {
+            "stat": {"exists": False},
+            "item": {"name": "cni-none", "extension_config": None},
+        },
+        {
+            "skipped": True,
+            "item": {"name": "cni-int", "extension_config": 123},
+        },
+        {
+            "skipped": True,
+            "item": {"name": "cni-bool-true", "extension_config": True},
+        },
+        {
+            "skipped": True,
+            "item": {"name": "cni-list", "extension_config": ["/tmp/a.yaml"]},
+        },
+        {
+            "stat": {"exists": True, "isreg": False},
+            "item": {"name": "cni-dir", "extension_config": "/etc/cluster-api"},
+        },
+        {
+            "stat": {"exists": False},
+            "item": {"name": "cni-empty", "extension_config": ""},
+        },
+        {
+            "stat": {"exists": False},
+            "item": {"name": "cni-missing", "extension_config": "/missing.yaml"},
+        },
+        {
+            "stat": {"exists": True, "isreg": True, "path": "/etc/ext.yaml"},
+            "item": {"name": "cni-valid", "extension_config": "/etc/ext.yaml"},
+        },
+    ]
+    selected = yaml.safe_load(
+        assert_loop_tmpl.render(
+            _cluster_api_addon_extension_configs={"results": sample_results}
+        )
+    )
+    selected_names = [entry["item"]["name"] for entry in selected]
+    assert selected_names == [
+        "cni-int",
+        "cni-bool-true",
+        "cni-list",
+        "cni-dir",
+        "cni-empty",
+        "cni-missing",
+        "cni-valid",
+    ]
+
+    for entry in selected:
+        all_ok = True
+        for cond_tmpl in assert_that:
+            if not yaml.safe_load(cond_tmpl.render(item=entry)):
+                all_ok = False
+                break
+        if entry["item"]["name"] == "cni-valid":
+            assert all_ok is True
+        else:
+            assert all_ok is False, f"Expected {entry['item']['name']} to fail assert"
 
 
 @pytest.mark.parametrize(

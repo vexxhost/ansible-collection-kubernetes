@@ -90,10 +90,10 @@
   when:
     - cluster_api_runtime_sdk | bool
     - item.type == 'AddonProvider'
-    - (item.extension_config | default(none)) is not sameas false
-    - (item.extension_config | default(none)) is string or not (item.url is match('^https?://'))
+    - (item.extension_config | default(none)) is string or ((item.extension_config | default(none)) is none and not (item.url is match('^https?://'))) # yamllint disable-line rule:line-length
   ansible.builtin.stat:
     path: "{{ item.extension_config if (item.extension_config | default(none)) is string else (item.url | dirname) ~ '/extensionconfig.yaml' }}" # yamllint disable-line rule:line-length
+    follow: true
   loop: "{{ _cluster_api_providers }}"
   loop_control:
     label: "{{ item.name }}"
@@ -104,12 +104,16 @@
   when: cluster_api_runtime_sdk | bool
   ansible.builtin.assert:
     that:
+      - item.item.extension_config is string
       - item.item.extension_config | length > 0
+      - item.stat is defined
       - item.stat.exists
+      - item.stat.isreg
     fail_msg: >-
       Configured extension_config '{{ item.item.extension_config }}' for
-      add-on '{{ item.item.name }}' was not found on the target host.
-  loop: "{{ _cluster_api_addon_extension_configs.results | default([]) | selectattr('item.extension_config', 'defined') | selectattr('item.extension_config', 'string') | list }}" # yamllint disable-line rule:line-length
+      add-on '{{ item.item.name }}' must be an existing regular file path
+      on the target host.
+  loop: "{{ _cluster_api_addon_extension_configs.results | default([]) | selectattr('item.extension_config', 'defined') | rejectattr('item.extension_config', 'none') | rejectattr('item.extension_config', 'sameas', false) | list }}" # yamllint disable-line rule:line-length
   loop_control:
     label: "{{ item.item.name }}"
 
@@ -131,7 +135,7 @@
   until: _cluster_api_extension_config_apply is succeeded
   retries: 5
   delay: 5
-  loop: "{{ _cluster_api_addon_extension_configs.results | default([]) | selectattr('stat', 'defined') | selectattr('stat.exists', 'equalto', true) | list }}" # yamllint disable-line rule:line-length
+  loop: "{{ _cluster_api_addon_extension_configs.results | default([]) | selectattr('stat', 'defined') | selectattr('stat.exists', 'equalto', true) | selectattr('stat.isreg', 'equalto', true) | list }}" # yamllint disable-line rule:line-length
   loop_control:
     label: "{{ item.item.name }}"
 
