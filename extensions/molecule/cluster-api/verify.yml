@@ -55,6 +55,10 @@
           name: capo-controller-manager
         - namespace: capi-csr-approver-system
           name: capi-csr-approver-controller-manager
+        - namespace: caaph-system
+          name: caaph-controller-manager
+        - namespace: capi-cni-system
+          name: capi-cni-controller-manager
 
     - name: Ensure that the node selector is set on all provider deployments
       kubernetes.core.k8s_info:
@@ -64,8 +68,20 @@
           - cluster.x-k8s.io/provider
       register: _cluster_api_deployments
       failed_when: >-
-        _cluster_api_deployments.resources | length < 5 or
+        _cluster_api_deployments.resources | length < 7 or
         _cluster_api_deployments.resources | rejectattr('spec.template.spec.nodeSelector', 'equalto', {'kubernetes.io/os': 'linux'}) | list | length > 0
+
+    - name: Ensure that the CNI ExtensionConfig is discovered
+      kubernetes.core.k8s_info:
+        api_version: runtime.cluster.x-k8s.io/v1beta2
+        kind: ExtensionConfig
+        name: capi-cni
+      register: _cluster_api_cni_extension_config
+      failed_when: >-
+        _cluster_api_cni_extension_config.resources | length != 1 or
+        _cluster_api_cni_extension_config.resources
+        | json_query('[*].status.conditions[?type==`Discovered`][].status')
+        | select('match', 'True') | list | length != 1
 
     - name: Ensure that the Cluster API CRDs exist
       kubernetes.core.k8s_info:
@@ -79,6 +95,9 @@
         - machinedeployments.cluster.x-k8s.io
         - machines.cluster.x-k8s.io
         - openstackmachines.infrastructure.cluster.x-k8s.io
+        - helmchartproxies.addons.cluster.x-k8s.io
+        - helmreleaseproxies.addons.cluster.x-k8s.io
+        - clustercnis.cni.vexxhost.com
 
     - name: Get a list of all Cluster API providers
       run_once: true
@@ -95,6 +114,8 @@
         _cluster_api_control_plane_version: "{{ _cluster_api_providers.resources | selectattr('type', 'equalto', 'ControlPlaneProvider') | map(attribute='version') | first | regex_replace('^v', '') }}" # yamllint disable-line rule:line-length
         _cluster_api_infrastructure_version: "{{ _cluster_api_providers.resources | selectattr('type', 'equalto', 'InfrastructureProvider') | map(attribute='version') | first | regex_replace('^v', '') }}" # yamllint disable-line rule:line-length
         _cluster_api_csr_approver_version: "{{ _cluster_api_providers.resources | selectattr('type', 'equalto', 'AddonProvider') | selectattr('providerName', 'equalto', 'csr-approver') | map(attribute='version') | first | regex_replace('^v', '') }}" # yamllint disable-line rule:line-length
+        _cluster_api_helm_version: "{{ _cluster_api_providers.resources | selectattr('type', 'equalto', 'AddonProvider') | selectattr('providerName', 'equalto', 'helm') | map(attribute='version') | first | regex_replace('^v', '') }}" # yamllint disable-line rule:line-length
+        _cluster_api_cni_version: "{{ _cluster_api_providers.resources | selectattr('type', 'equalto', 'AddonProvider') | selectattr('providerName', 'equalto', 'cni') | map(attribute='version') | first | regex_replace('^v', '') }}" # yamllint disable-line rule:line-length
 
     - name: Assert that the versions are the correct ones
       ansible.builtin.assert:
@@ -104,6 +125,8 @@
           - _cluster_api_control_plane_version == cluster_api_control_plane_version
           - _cluster_api_infrastructure_version == cluster_api_infrastructure_version
           - _cluster_api_csr_approver_version == "0.1.0"
+          - _cluster_api_helm_version == "0.6.6"
+          - _cluster_api_cni_version == "0.1.1"
 
     # Note(okozachenko1203): Until https://github.com/kubernetes-sigs/cluster-api/issues/9132 is fixed,
     #                        we set the default value of imagePullPolicy in CRDs. Without this,

@@ -1,0 +1,13 @@
+apiVersion: runtime.cluster.x-k8s.io/v1beta2
+kind: ExtensionConfig
+metadata:
+  annotations:
+    runtime.cluster.x-k8s.io/inject-ca-from-secret: capi-cni-system/capi-cni-webhook-service-cert
+  name: capi-cni
+spec:
+  clientConfig:
+    service:
+      name: capi-cni-webhook-service
+      namespace: capi-cni-system
+      port: 443
+  namespaceSelector: {}
