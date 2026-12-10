@@ -1,5 +1,33 @@
 # Changelog
 
+## [4.0.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v3.6.0...v4.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* the vexxhost.kubernetes.haproxy, vexxhost.kubernetes.keepalived and vexxhost.kubernetes.flux roles have been removed. Use vexxhost.kubernetes.kube_vip for the control plane VIP.
+
+### Features
+
+* **cert_manager:** add v1.21 support with Gateway API integration ([#377](https://github.com/vexxhost/ansible-collection-kubernetes/issues/377)) ([9f1097c](https://github.com/vexxhost/ansible-collection-kubernetes/commit/9f1097c2249b9fab3b67780b56c348f6cfb8310e))
+* **cluster_api:** bundle helm and cni add-ons with RuntimeSDK support ([#382](https://github.com/vexxhost/ansible-collection-kubernetes/issues/382)) ([4f3df76](https://github.com/vexxhost/ansible-collection-kubernetes/commit/4f3df76f2ad6c35f16f77287ce81e312bdf56e75))
+* **envoy_gateway:** switch to OCI chart and upgrade to v1.10.0 ([#376](https://github.com/vexxhost/ansible-collection-kubernetes/issues/376)) ([a5a53ee](https://github.com/vexxhost/ansible-collection-kubernetes/commit/a5a53ee75895686edb89a84f6fa6b61c084e22c6))
+
+
+### Bug Fixes
+
+* **coredns:** finish DNS reconciliation before kubelet upgrades ([#353](https://github.com/vexxhost/ansible-collection-kubernetes/issues/353)) ([91c3244](https://github.com/vexxhost/ansible-collection-kubernetes/commit/91c324410242ff895e433c6e2c9b3d0919c7594f))
+* **kubeadm:** persist proxy disabling before addon upgrades ([#356](https://github.com/vexxhost/ansible-collection-kubernetes/issues/356)) ([d5e713c](https://github.com/vexxhost/ansible-collection-kubernetes/commit/d5e713caa6226ef7c0866dbdf4772e7aa46f9dd9))
+* **kubeadm:** reconcile stored image repositories ([#361](https://github.com/vexxhost/ansible-collection-kubernetes/issues/361)) ([ba7db31](https://github.com/vexxhost/ansible-collection-kubernetes/commit/ba7db315a43717a27194fa6f67278eed0970138b))
+* **kubelet:** migrate hashes in live containerd records ([#379](https://github.com/vexxhost/ansible-collection-kubernetes/issues/379)) ([93f6c4a](https://github.com/vexxhost/ansible-collection-kubernetes/commit/93f6c4ac3976304ae3567faac5e6671452496947))
+* **kubernetes:** resolve the resize probe Node name ([#375](https://github.com/vexxhost/ansible-collection-kubernetes/issues/375)) ([8f56198](https://github.com/vexxhost/ansible-collection-kubernetes/commit/8f561982132997f4d21342df9897fed7b7fe22af))
+* **kubernetes:** resume incomplete controller upgrades ([#352](https://github.com/vexxhost/ansible-collection-kubernetes/issues/352)) ([4fca6f6](https://github.com/vexxhost/ansible-collection-kubernetes/commit/4fca6f64953b28e44a97ea053133e89ffbf6a1e5))
+
+
+### Miscellaneous Chores
+
+* drop unused haproxy, keepalived and flux roles ([#373](https://github.com/vexxhost/ansible-collection-kubernetes/issues/373)) ([82da2f8](https://github.com/vexxhost/ansible-collection-kubernetes/commit/82da2f89f75403f3bdac91e0085010cbbc9422fb))
+
 ## [3.6.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v3.5.1...v3.6.0) (2026-12-01)
 
 

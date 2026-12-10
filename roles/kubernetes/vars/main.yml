@@ -10,6 +10,18 @@ kubernetes_kubeadm_api_version: >-
     'v1beta4'
   }}
 
+# Validated and default kubeadm image repositories
+kubernetes_kubeadm_default_image_repository: >-
+  {{ 'registry.k8s.io' if kubernetes_version is version('1.25.0', '>=') else 'k8s.gcr.io' }}
+kubernetes_kubeadm_image_repository_config: >-
+  {{
+    {}
+    | vexxhost.kubernetes.kubeadm_image_repository(
+        kubernetes_image_repository,
+        kubernetes_kubeadm_default_image_repository
+      )
+  }}
+
 # Component arguments rendered into the kubeadm configuration (see the
 # vexxhost.kubernetes.kubeadm_args filter for the format).
 kubernetes_kubeadm_kubelet_args: >-
@@ -85,6 +97,34 @@ kubernetes_kubeadm_patch_targets: >-
     + (['corednsdeployment'] if kubernetes_version is version('1.31.0', '>=') else [])
   }}
 
+# Kubeadm and the legacy placement repair must use the same overlap policy.
+# Reuse the existing component-patch input for site overrides.
+_kubernetes_coredns_patch_spec: >-
+  {{
+    ((kubernetes_kubeadm_patches | default({}, true)).get('corednsdeployment') or {}).get('spec') or {}
+  }}
+_kubernetes_coredns_upgrade_spec: >-
+  {{
+    (
+      {
+        'strategy': {
+          'type': 'RollingUpdate',
+          'rollingUpdate': {'maxUnavailable': 0, 'maxSurge': 1}
+        },
+        'minReadySeconds': 15
+      }
+      if ((_kubernetes_coredns_patch_spec.get('strategy') or {}).get('type') or 'RollingUpdate') == 'RollingUpdate'
+      else {'strategy': {'rollingUpdate': none}, 'minReadySeconds': 15}
+    )
+    | combine(
+      {'template': {'spec': {'nodeSelector': kubernetes_coredns_node_selector}}}
+      if (kubernetes_coredns_node_selector | default({}, true)) | length > 0
+      else {},
+      recursive=True
+    )
+    | combine(_kubernetes_coredns_patch_spec, recursive=True)
+  }}
+
 # NOTE: "kubeadm join" ignores the KubeletConfiguration in kubeadm.yaml and
 #       writes the kubelet configuration from the kubelet-config ConfigMap,
 #       which in clusters created before kubernetes_kubelet_cgroup_driver
@@ -94,7 +134,8 @@ kubernetes_kubeadm_patch_targets: >-
 #       pods, so set the driver with a patch as well.
 #
 #       kubeadm recreates the CoreDNS Deployment during upgrades, which drops
-#       the node selector until the end of the run; the patch keeps it.
+#       the node selector until the end of the run; the patch keeps it and
+#       retains overlapping rollouts.
 kubernetes_kubeadm_managed_patches: >-
   {{
     (
@@ -103,8 +144,8 @@ kubernetes_kubeadm_managed_patches: >-
       else {}
     )
     | combine(
-      {'corednsdeployment': {'spec': {'template': {'spec': {'nodeSelector': kubernetes_coredns_node_selector}}}}}
-      if 'corednsdeployment' in kubernetes_kubeadm_patch_targets and kubernetes_coredns_node_selector | default({}) | length > 0
+      {'corednsdeployment': {'spec': _kubernetes_coredns_upgrade_spec}}
+      if 'corednsdeployment' in kubernetes_kubeadm_patch_targets
       else {}
     )
   }}

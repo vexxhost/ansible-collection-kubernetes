@@ -29,6 +29,116 @@
   loop_control:
     label: "{{ item.metadata.namespace }}/{{ item.metadata.name }}"
 
+- name: Compute RuntimeSDK feature gate patch for core Cluster API deployment
+  run_once: true
+  when: cluster_api_runtime_sdk | bool
+  ansible.builtin.set_fact:
+    _cluster_api_runtime_sdk_patches: |
+      {% set patches = [] -%}
+      {% for dep in _cluster_api_deployments.resources -%}
+      {%   if (dep.metadata.labels | default({})).get('cluster.x-k8s.io/provider') == cluster_api_core_provider -%}
+      {%     for container in dep.spec.template.spec.containers | default([]) -%}
+      {%       set c_idx = loop.index0 -%}
+      {%       if container.name == 'manager' -%}
+      {%         for arg in container.args | default([]) -%}
+      {%           set a_idx = loop.index0 -%}
+      {%           if arg.startswith('--feature-gates=') -%}
+      {%             if 'RuntimeSDK=false' in arg -%}
+      {%               set new_arg = arg | regex_replace('RuntimeSDK=false', 'RuntimeSDK=true') -%}
+      {%             elif 'RuntimeSDK=true' not in arg -%}
+      {%               set new_arg = arg ~ ('' if arg.endswith('=') else ',') ~ 'RuntimeSDK=true' -%}
+      {%             else -%}
+      {%               set new_arg = arg -%}
+      {%             endif -%}
+      {%             if new_arg != arg -%}
+      {%               set _ = patches.append({
+                         'namespace': dep.metadata.namespace,
+                         'name': dep.metadata.name,
+                         'path': '/spec/template/spec/containers/' ~ c_idx ~ '/args/' ~ a_idx,
+                         'value': new_arg,
+                       }) -%}
+      {%             endif -%}
+      {%           endif -%}
+      {%         endfor -%}
+      {%       endif -%}
+      {%     endfor -%}
+      {%   endif -%}
+      {% endfor -%}
+      {{ patches }}
+
+- name: Enable RuntimeSDK feature gate on core Cluster API deployment
+  run_once: true
+  when:
+    - cluster_api_runtime_sdk | bool
+    - _cluster_api_runtime_sdk_patches | length > 0
+  kubernetes.core.k8s_json_patch:
+    api_version: apps/v1
+    kind: Deployment
+    namespace: "{{ item.namespace }}"
+    name: "{{ item.name }}"
+    patch:
+      - op: replace
+        path: "{{ item.path }}"
+        value: "{{ item.value }}"
+    wait: true
+  loop: "{{ _cluster_api_runtime_sdk_patches }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.name }}"
+
+- name: Check for add-on ExtensionConfig manifests
+  run_once: true
+  when:
+    - cluster_api_runtime_sdk | bool
+    - item.type == 'AddonProvider'
+    - (item.extension_config | default(none)) is string or ((item.extension_config | default(none)) is none and not (item.url is match('^https?://'))) # yamllint disable-line rule:line-length
+  ansible.builtin.stat:
+    path: "{{ item.extension_config if (item.extension_config | default(none)) is string else (item.url | dirname) ~ '/extensionconfig.yaml' }}" # yamllint disable-line rule:line-length
+    follow: true
+  loop: "{{ _cluster_api_providers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: _cluster_api_addon_extension_configs
+
+- name: Ensure configured add-on ExtensionConfig manifests exist
+  run_once: true
+  when: cluster_api_runtime_sdk | bool
+  ansible.builtin.assert:
+    that:
+      - item.item.extension_config is string
+      - item.item.extension_config | length > 0
+      - item.stat is defined
+      - item.stat.exists
+      - item.stat.isreg
+    fail_msg: >-
+      Configured extension_config '{{ item.item.extension_config }}' for
+      add-on '{{ item.item.name }}' must be an existing regular file path
+      on the target host.
+  loop: "{{ _cluster_api_addon_extension_configs.results | default([]) | selectattr('item.extension_config', 'defined') | rejectattr('item.extension_config', 'none') | rejectattr('item.extension_config', 'sameas', false) | list }}" # yamllint disable-line rule:line-length
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Apply add-on ExtensionConfig manifests
+  run_once: true
+  when: cluster_api_runtime_sdk | bool
+  kubernetes.core.k8s:
+    src: "{{ item.stat.path }}"
+    apply: true
+    server_side_apply:
+      field_manager: ansible
+      force_conflicts: true
+    wait: true
+    wait_condition:
+      type: Discovered
+      status: "True"
+    wait_timeout: 120
+  register: _cluster_api_extension_config_apply
+  until: _cluster_api_extension_config_apply is succeeded
+  retries: 5
+  delay: 5
+  loop: "{{ _cluster_api_addon_extension_configs.results | default([]) | selectattr('stat', 'defined') | selectattr('stat.exists', 'equalto', true) | selectattr('stat.isreg', 'equalto', true) | list }}" # yamllint disable-line rule:line-length
+  loop_control:
+    label: "{{ item.item.name }}"
+
 # Note(okozachenko1203): Until https://github.com/kubernetes-sigs/cluster-api/issues/9132 is fixed,
 #                        set the default value of imagePullPolicy in CRDs.
 # yamllint disable rule:line-length

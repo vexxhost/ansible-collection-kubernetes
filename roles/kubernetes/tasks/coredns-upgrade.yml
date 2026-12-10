@@ -1,0 +1,83 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+# Kubeadm 1.29/1.30 lack corednsdeployment patches. Reconcile CoreDNS placement
+# and overlapping rollout settings with retries so transient API/VIP restarts
+# right after kubeadm upgrade apply/node do not abort the upgrade.
+- name: Read current CoreDNS availability before reconciling
+  when:
+    - not ansible_check_mode
+    - not (kubernetes_coredns_wait_for_rollout | default(false) | bool)
+  delegate_to: "{{ kubernetes_bootstrap_node | default(groups[kubernetes_control_plane_group][0]) }}"
+  kubernetes.core.k8s_info:
+    kubeconfig: /etc/kubernetes/admin.conf
+    api_version: apps/v1
+    kind: Deployment
+    namespace: kube-system
+    name: coredns
+  register: kubernetes_coredns_before
+  retries: "{{ kubernetes_health_check_retries }}"
+  delay: "{{ kubernetes_health_check_delay }}"
+  until: kubernetes_coredns_before is succeeded
+
+- name: Reconcile CoreDNS placement and rolling update settings
+  delegate_to: "{{ kubernetes_bootstrap_node | default(groups[kubernetes_control_plane_group][0]) }}"
+  kubernetes.core.k8s:
+    kubeconfig: /etc/kubernetes/admin.conf
+    definition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: coredns
+        namespace: kube-system
+      spec: "{{ _kubernetes_coredns_upgrade_spec }}"
+  register: kubernetes_coredns_reconcile
+  retries: "{{ kubernetes_health_check_retries }}"
+  delay: "{{ kubernetes_health_check_delay }}"
+  until: kubernetes_coredns_reconcile is succeeded
+
+# Wait for a full CoreDNS rollout during an active upgrade, or when
+# reconciling an already-serving CoreDNS Deployment that changed or is already
+# mid-rollout (such as a resumed upgrade after kubeadm-config reached the
+# target version). Skip waiting during pre-CNI bootstrap retries
+# (availableReplicas == 0) and check mode.
+- name: Wait for the existing cluster DNS rollout to finish
+  vars:
+    kubernetes_coredns_before_deploy: "{{ kubernetes_coredns_before.resources | default([]) | first | default({}) }}"
+    kubernetes_coredns_before_status: "{{ kubernetes_coredns_before_deploy.status | default({}) }}"
+    kubernetes_coredns_before_spec: "{{ kubernetes_coredns_before_deploy.spec | default({}) }}"
+    kubernetes_coredns_before_meta: "{{ kubernetes_coredns_before_deploy.metadata | default({}) }}"
+    kubernetes_coredns_before_serving: "{{ kubernetes_coredns_before_status.availableReplicas | default(0) | int > 0 }}"
+    kubernetes_coredns_before_rolling: >-
+      {{
+        kubernetes_coredns_before_status.observedGeneration | default(0) < kubernetes_coredns_before_meta.generation | default(0)
+        or kubernetes_coredns_before_status.updatedReplicas | default(0) != kubernetes_coredns_before_spec.replicas | default(0)
+        or kubernetes_coredns_before_status.availableReplicas | default(0) != kubernetes_coredns_before_spec.replicas | default(0)
+        or kubernetes_coredns_before_status.replicas | default(0) != kubernetes_coredns_before_spec.replicas | default(0)
+      }}
+  when:
+    - not ansible_check_mode
+    - >-
+      (kubernetes_coredns_wait_for_rollout | default(false) | bool)
+      or (
+        kubernetes_coredns_before_serving | bool
+        and (kubernetes_coredns_reconcile is changed or kubernetes_coredns_before_rolling | bool)
+      )
+  delegate_to: "{{ kubernetes_bootstrap_node | default(groups[kubernetes_control_plane_group][0]) }}"
+  kubernetes.core.k8s_info:
+    kubeconfig: /etc/kubernetes/admin.conf
+    api_version: apps/v1
+    kind: Deployment
+    namespace: kube-system
+    name: coredns
+  register: kubernetes_coredns_rollout
+  retries: "{{ kubernetes_health_check_retries }}"
+  delay: "{{ kubernetes_health_check_delay }}"
+  until:
+    - kubernetes_coredns_rollout is succeeded
+    - kubernetes_coredns_rollout.resources | length == 1
+    - kubernetes_coredns_rollout.resources[0].status.observedGeneration | default(0) >= kubernetes_coredns_rollout.resources[0].metadata.generation
+    - kubernetes_coredns_rollout.resources[0].status.updatedReplicas | default(0) == kubernetes_coredns_rollout.resources[0].spec.replicas
+    - kubernetes_coredns_rollout.resources[0].status.availableReplicas | default(0) == kubernetes_coredns_rollout.resources[0].spec.replicas
+    - kubernetes_coredns_rollout.resources[0].status.replicas | default(0) == kubernetes_coredns_rollout.resources[0].spec.replicas
