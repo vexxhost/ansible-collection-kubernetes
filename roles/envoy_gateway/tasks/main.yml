@@ -2,12 +2,37 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ---
+- name: Get current Kubernetes version
+  run_once: true
+  kubernetes.core.k8s_cluster_info:
+    kubeconfig: /etc/kubernetes/admin.conf
+  register: _envoy_gateway_k8s_cluster_info
+
+- name: Resolve Envoy Gateway chart version
+  run_once: true
+  ansible.builtin.set_fact:
+    _envoy_gateway_helm_chart_version: >-
+      {{
+        envoy_gateway_helm_chart_version
+        or (
+          'v1.10.0'
+          if _envoy_gateway_k8s_cluster_info.version.server.kubernetes.gitVersion is version('v1.31.0', '>=')
+          else 'v1.7.0'
+        )
+      }}
+
+- name: Resolve Envoy Gateway image
+  run_once: true
+  ansible.builtin.set_fact:
+    _envoy_gateway_image: >-
+      {{ envoy_gateway_image or ('docker.io/envoyproxy/gateway:' ~ _envoy_gateway_helm_chart_version) }}
+
 - name: Deploy Helm chart
   run_once: true
   kubernetes.core.helm:
     name: "{{ envoy_gateway_helm_release_name }}"
     chart_ref: "{{ envoy_gateway_helm_chart_repository }}"
-    chart_version: "{{ envoy_gateway_helm_chart_version }}"
+    chart_version: "{{ _envoy_gateway_helm_chart_version }}"
     release_namespace: "{{ envoy_gateway_helm_release_namespace }}"
     create_namespace: true
     kubeconfig: /etc/kubernetes/admin.conf

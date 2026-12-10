@@ -3,7 +3,10 @@
 
 ---
 envoy_gateway_helm_chart_repository: oci://docker.io/envoyproxy/gateway-helm
-envoy_gateway_helm_chart_version: "v1.10.0"
+# Leave empty to pick automatically from the cluster's Kubernetes version:
+# v1.10.0 on Kubernetes >= 1.31 (Gateway API CRDs use CEL format/isIP),
+# v1.7.0 on older clusters.
+envoy_gateway_helm_chart_version: ""
 
 envoy_gateway_helm_release_name: envoy-gateway
 envoy_gateway_helm_release_namespace: envoy-gateway-system
@@ -19,6 +22,6 @@ envoy_gateway_proxy_spec: {}
 
 envoy_gateway_node_selector: {}
 
-envoy_gateway_image: "docker.io/envoyproxy/gateway:{{ envoy_gateway_helm_chart_version }}"
-envoy_gateway_ratelimit_image: "docker.io/envoyproxy/ratelimit:5ae0682e"
+envoy_gateway_image: ""
+envoy_gateway_ratelimit_image: ""
 envoy_gateway_proxy_image: ""
