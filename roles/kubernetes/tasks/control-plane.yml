@@ -2,30 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ---
-- name: Bootstrap cluster
-  ansible.builtin.include_tasks: bootstrap-cluster.yml
-
-- name: Create folder for admin configuration
-  ansible.builtin.file:
-    path: /root/.kube
-    state: directory
-    owner: root
-    group: root
-    mode: "0750"
-
-- name: Creating a symlink for admin configuration file
-  ansible.builtin.file:
-    src: /etc/kubernetes/admin.conf
-    dest: /root/.kube/config
-    state: link
-    force: true
-
-- name: Add bash autocomplete for kubectl
-  ansible.builtin.lineinfile:
-    path: /root/.bashrc
-    line: "source <(kubectl completion bash)"
-    insertbefore: EOF
-
+# NOTE: Bootstrapping already talks to the Kubernetes API with the
+#       kubernetes.core modules, so install their Python package first.
 - name: Install Kubernetes python package using PIP
   when: >
     (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] is version('22', '<=')) or
@@ -58,6 +36,30 @@
       ansible.builtin.package:
         name: python3-kubernetes
 
+- name: Bootstrap cluster
+  ansible.builtin.include_tasks: bootstrap-cluster.yml
+
+- name: Create folder for admin configuration
+  ansible.builtin.file:
+    path: /root/.kube
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Creating a symlink for admin configuration file
+  ansible.builtin.file:
+    src: /etc/kubernetes/admin.conf
+    dest: /root/.kube/config
+    state: link
+    force: true
+
+- name: Add bash autocomplete for kubectl
+  ansible.builtin.lineinfile:
+    path: /root/.bashrc
+    line: "source <(kubectl completion bash)"
+    insertbefore: EOF
+
 - name: Allow workload on control plane node
   kubernetes.core.k8s_taint:
     state: absent
@@ -68,40 +70,60 @@
       - effect: NoSchedule
         key: node-role.kubernetes.io/master
 
-- name: Remove kube-proxy resources
-  run_once: true
-  kubernetes.core.k8s:
+- name: Check super-admin kubeconfig path
+  ansible.builtin.stat:
+    path: /etc/kubernetes/super-admin.conf
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: kubernetes_super_admin_conf_stat
+  when:
+    - kubernetes_version is version('1.29.0', '>=')
+
+# NOTE: Older kube-vip manifests mounted this path without a hostPath type,
+#       so the container runtime created it as an empty directory before kubeadm 1.29+
+#       could write the file, which breaks "kubeadm upgrade".
+- name: Remove invalid super-admin kubeconfig directory
+  ansible.builtin.file:
+    path: /etc/kubernetes/super-admin.conf
     state: absent
-    api_version: v1
-    kind: "{{ item }}"
-    namespace: kube-system
-    name: kube-proxy
-  with_items:
-    - DaemonSet
-    - ConfigMap
-  when: kubernetes_remove_kube_proxy | bool
+  when:
+    - kubernetes_version is version('1.29.0', '>=')
+    - kubernetes_super_admin_conf_stat.stat.isdir | default(false)
 
 - name: Upgrade if necessary
+  any_errors_fatal: true
   when:
     - kubernetes_upgrade_check_upgrade_required is defined
     - kubernetes_upgrade_check_upgrade_required | bool
   block:
+    # NOTE: "kubeadm upgrade" writes each node's kubelet configuration from the
+    #       kubelet-config ConfigMap, so refresh it from the rendered
+    #       configuration first (for example, to update feature gates for the
+    #       target version).
+    - name: Upload kubelet configuration for the target version
+      run_once: true
+      delegate_to: "{{ kubernetes_bootstrap_node | default(groups[kubernetes_control_plane_group][0]) }}"
+      changed_when: true
+      ansible.builtin.command:
+        cmd: kubeadm init phase upload-config kubelet --config /etc/kubernetes/kubeadm.yaml
+
     - name: Start an upgrade
       run_once: true
-      changed_when: true
-      ansible.builtin.shell: |
-        kubeadm upgrade apply --v=5 --yes v{{ kubernetes_version }}
+      ansible.builtin.include_tasks: controller-upgrade-command.yml
+      vars:
+        kubernetes_upgrade_host: "{{ kubernetes_bootstrap_node }}"
+        kubernetes_upgrade_command: "kubeadm upgrade apply --v=5 --yes v{{ kubernetes_version }} {{ kubernetes_kubeadm_upgrade_args }}"
 
-    - name: Check if the Kubernetes API services is up to date
-      ansible.builtin.command:
-        cmd: grep -q "v{{ kubernetes_version }}" /etc/kubernetes/manifests/kube-apiserver.yaml
-      changed_when: false
-      ignore_errors: true
-      register: kube_apiserver_version_check
-
-    - name: Trigger an upgrade of the Kubernetes API services
-      throttle: 1
-      changed_when: true
-      ansible.builtin.shell: |
-        kubeadm upgrade node
-      when: kube_apiserver_version_check is failed
+# The ConfigMap reaches target before every controller does. Reconcile peers
+# even when upgrade apply already succeeded during a previous invocation.
+- name: Reconcile control plane nodes
+  any_errors_fatal: true
+  when: kubernetes_upgrade_check_cluster_version is defined
+  block:
+    - name: Reconcile the control plane nodes one at a time
+      run_once: true
+      ansible.builtin.include_tasks: control-plane-upgrade-node.yml
+      loop: "{{ ansible_play_hosts | select('in', groups[kubernetes_control_plane_group]) | list }}"
+      loop_control:
+        loop_var: kubernetes_control_plane_upgrade_host

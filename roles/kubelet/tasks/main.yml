@@ -2,6 +2,21 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ---
+# NOTE: Include runtime roles dynamically instead of using conditional static
+#       meta dependencies, so setting kubelet_manage_runtime=false never
+#       shadows handlers (such as "Restart containerd") from an explicit
+#       vexxhost.containers.containerd role earlier in the play.
+- name: Manage container runtime, CRI tools, and CNI binaries
+  when: kubelet_manage_runtime | bool
+  ansible.builtin.include_role:
+    name: "{{ kubelet_runtime_role }}"
+  loop:
+    - vexxhost.containers.containerd
+    - vexxhost.containers.cri_tools
+    - vexxhost.containers.cni_plugins
+  loop_control:
+    loop_var: kubelet_runtime_role
+
 - name: Gather variables for each operating system
   ansible.builtin.include_vars: "{{ item }}"
   with_first_found:
@@ -54,6 +69,21 @@
     - /etc/systemd/system/kubelet.service.d
     - /etc/kubernetes
     - /etc/kubernetes/manifests
+
+- name: Check if the node is part of a cluster
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: kubelet_cluster_config
+
+- name: Use the downloaded kubelet on nodes not yet in a cluster
+  when: not kubelet_cluster_config.stat.exists
+  ansible.builtin.file:
+    src: "{{ kubelet_download_dest }}"
+    dest: "{{ kubelet_live_binary_dest }}"
+    state: link
+    force: true
+    owner: root
+    group: root
 
 - name: Add kubelet systemd service config
   ansible.builtin.template:

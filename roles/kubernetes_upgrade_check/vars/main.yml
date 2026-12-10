@@ -1,0 +1,35 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+# Entries of kubernetes_upgrade_check_cgroups_per_qos_denylist that contain
+# kubernetes_version
+kubernetes_upgrade_check_cgroups_per_qos_denied_by: >-
+  {{
+    kubernetes_version
+    | vexxhost.kubernetes.version_matching_ranges(
+        kubernetes_upgrade_check_cgroups_per_qos_denylist
+      )
+  }}
+
+# Entries of kubernetes_upgrade_check_cgroups_per_qos_resize_guard_versions that
+# contain kubernetes_version
+kubernetes_upgrade_check_cgroups_per_qos_resize_guarded_by: >-
+  {{
+    kubernetes_version
+    | vexxhost.kubernetes.version_matching_ranges(
+        kubernetes_upgrade_check_cgroups_per_qos_resize_guard_versions
+      )
+  }}
+
+# Inspect actual kubelet versions even when the target release is fixed.  A
+# control-plane-only or interrupted upgrade can leave an older affected kubelet
+# running after kubernetes_version has moved beyond its guarded range.
+kubernetes_upgrade_check_cgroups_per_qos_inspection_required: >-
+  {{
+    kubernetes_upgrade_check_cgroups_per_qos_denied_by | length > 0
+    or kubernetes_upgrade_check_cgroups_per_qos_resize_guard_versions
+       | selectattr('min', 'ansible.builtin.version', kubernetes_version, '<=')
+       | list
+       | length > 0
+  }}

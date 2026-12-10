@@ -21,6 +21,27 @@ cluster_api_control_plane_version: "{{ cluster_api_version }}"
 # cluster_api_infrastructure_provider:
 # cluster_api_infrastructure_version:
 
+# List of clusterctl add-on providers to install and upgrade together with
+# Cluster API. Each entry needs a ``name`` and a ``version``. The manifests are
+# loaded from ``files/providers/addon-<name>/v<version>`` in this role unless
+# ``url`` points to another ``addon-components.yaml``. When
+# ``cluster_api_runtime_sdk`` is enabled, any ``extensionconfig.yaml`` next to
+# the local ``addon-components.yaml`` is applied automatically unless
+# ``extension_config`` is set to ``false`` or a custom path on the target host.
+#
+# cluster_api_addon_providers:
+#   - name: csr-approver
+#     version: 0.1.0
+#   - name: helm
+#     version: 0.6.6
+#   - name: cni
+#     version: 0.1.1
+cluster_api_addon_providers: []
+
+# Enable the Cluster API RuntimeSDK feature gate (``EXP_RUNTIME_SDK=true``)
+# and register bundled add-on ``ExtensionConfig`` manifests.
+cluster_api_runtime_sdk: false
+
 cluster_api_node_selector: {}
 
 # https://cluster-api-openstack.sigs.k8s.io/clusteropenstack/configuration.html#timeout-settings

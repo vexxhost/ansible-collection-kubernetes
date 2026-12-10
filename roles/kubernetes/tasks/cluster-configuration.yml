@@ -1,0 +1,170 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+# NOTE: kubeadm only reads /etc/kubernetes/kubeadm.yaml for "kubeadm init".
+#       "kubeadm join" and "kubeadm upgrade" render the control plane from
+#       the ClusterConfiguration stored in the kubeadm-config ConfigMap, so
+#       clusters created before an argument was added to this role (such as
+#       bind-address for the scheduler and controller manager) lose it on
+#       every upgrade. Merge the role's arguments into the stored copy.
+- name: Get the stored kubeadm cluster configuration
+  run_once: true
+  delegate_to: "{{ kubernetes_bootstrap_node }}"
+  kubernetes.core.k8s_info:
+    kubeconfig: /etc/kubernetes/admin.conf
+    api_version: v1
+    kind: ConfigMap
+    namespace: kube-system
+    name: kubeadm-config
+  register: kubernetes_kubeadm_config
+
+- name: Read the stored configuration as data
+  run_once: true
+  ansible.builtin.set_fact:
+    kubernetes_kubeadm_stored_cluster_configuration: "{{ kubernetes_kubeadm_config.resources[0].data.ClusterConfiguration | from_yaml }}"
+
+# NOTE: Record the migration decision before entering the block so mutating
+#       kubernetes_kubeadm_stored_cluster_configuration inside the block does
+#       not cause Ansible to re-evaluate the block condition and skip always.
+#       Only migrate eagerly before upgrade preflight when proxy.disabled must
+#       be persisted into v1beta4 prior to kubeadm's addon upgrade phases.
+- name: Determine whether stored kubeadm configuration needs schema migration
+  run_once: true
+  ansible.builtin.set_fact:
+    kubernetes_kubeadm_config_migration_required: >-
+      {{
+        kubernetes_remove_kube_proxy | bool
+        and kubernetes_kubeadm_api_version == 'v1beta4'
+        and kubernetes_kubeadm_stored_cluster_configuration.apiVersion != 'kubeadm.k8s.io/v1beta4'
+        and not ansible_check_mode
+      }}
+
+# Convert offline on the current play host (which carries the target kubeadm
+# binary), rather than delegating to kubernetes_bootstrap_node (which may be
+# excluded under --limit and still hold an older kubeadm binary).
+- name: Migrate the stored configuration schema when required
+  when: kubernetes_kubeadm_config_migration_required | bool
+  run_once: true
+  block:
+    - name: Create a protected migration directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: kubeadm-config-
+      register: kubernetes_kubeadm_migration_directory
+
+    # NOTE: Prepend a minimal InitConfiguration carrying the host's advertise
+    #       address and CRI socket so kubeadm config migrate does not probe
+    #       host CRI sockets or require a default route during offline conversion.
+    - name: Write the original configuration for kubeadm migration
+      vars:
+        kubernetes_kubeadm_migration_init:
+          apiVersion: "{{ kubernetes_kubeadm_stored_cluster_configuration.apiVersion }}"
+          kind: InitConfiguration
+          localAPIEndpoint:
+            advertiseAddress: "{{ kubernetes_node_ip }}"
+          nodeRegistration:
+            criSocket: "{{ kubelet_cri_socket }}"
+      ansible.builtin.copy:
+        content: |
+          {{ kubernetes_kubeadm_migration_init | to_nice_yaml }}---
+          {{ kubernetes_kubeadm_stored_cluster_configuration | to_nice_yaml }}
+        dest: "{{ kubernetes_kubeadm_migration_directory.path }}/old.yaml"
+        mode: "0600"
+
+    - name: Convert the existing configuration with the target kubeadm
+      changed_when: false
+      ansible.builtin.command:
+        argv:
+          - kubeadm
+          - config
+          - migrate
+          - --old-config
+          - "{{ kubernetes_kubeadm_migration_directory.path }}/old.yaml"
+          - --new-config
+          - "{{ kubernetes_kubeadm_migration_directory.path }}/new.yaml"
+
+    - name: Read the migrated configuration
+      ansible.builtin.slurp:
+        src: "{{ kubernetes_kubeadm_migration_directory.path }}/new.yaml"
+      register: kubernetes_kubeadm_migrated_configuration
+
+    - name: Use the converted stored configuration
+      ansible.builtin.set_fact:
+        kubernetes_kubeadm_stored_cluster_configuration: >-
+          {{
+            kubernetes_kubeadm_migrated_configuration.content | b64decode | from_yaml_all
+            | selectattr('kind', 'equalto', 'ClusterConfiguration') | first
+          }}
+  always:
+    - name: Remove temporary migration files
+      when: kubernetes_kubeadm_migration_directory.path is defined
+      ansible.builtin.file:
+        path: "{{ kubernetes_kubeadm_migration_directory.path }}"
+        state: absent
+
+# NOTE: Compare the parsed configuration so the ConfigMap is only written
+#       when an argument changes, and not because of YAML formatting.
+- name: Update the component arguments in the stored kubeadm cluster configuration
+  run_once: true
+  delegate_to: "{{ kubernetes_bootstrap_node }}"
+  vars:
+    kubernetes_kubeadm_cluster_configuration: >-
+      {{
+        kubernetes_kubeadm_stored_cluster_configuration
+        | vexxhost.kubernetes.kubeadm_cluster_args({
+            'etcd': kubernetes_kubeadm_etcd_args,
+            'apiServer': kubernetes_kubeadm_api_server_args,
+            'controllerManager': kubernetes_kubeadm_controller_manager_args,
+            'scheduler': kubernetes_kubeadm_scheduler_args,
+          })
+        | combine(
+            {'proxy': {'disabled': true}}
+            if kubernetes_remove_kube_proxy | bool
+            and kubernetes_kubeadm_stored_cluster_configuration.apiVersion == 'kubeadm.k8s.io/v1beta4'
+            else {}, recursive=True
+          )
+        | vexxhost.kubernetes.kubeadm_image_repository(
+            kubernetes_image_repository,
+            kubernetes_kubeadm_default_image_repository
+          )
+      }}
+  when: kubernetes_kubeadm_cluster_configuration != (kubernetes_kubeadm_config.resources[0].data.ClusterConfiguration | from_yaml)
+  kubernetes.core.k8s:
+    kubeconfig: /etc/kubernetes/admin.conf
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: kubeadm-config
+        namespace: kube-system
+      data:
+        ClusterConfiguration: "{{ kubernetes_kubeadm_cluster_configuration | to_nice_yaml(indent=2) }}"
+
+- name: Read back proxy-disabled intent before kubeadm operations
+  when:
+    - kubernetes_remove_kube_proxy | bool
+    - kubernetes_kubeadm_api_version == 'v1beta4'
+    - not ansible_check_mode
+  run_once: true
+  delegate_to: "{{ kubernetes_bootstrap_node }}"
+  kubernetes.core.k8s_info:
+    kubeconfig: /etc/kubernetes/admin.conf
+    api_version: v1
+    kind: ConfigMap
+    namespace: kube-system
+    name: kubeadm-config
+  register: kubernetes_proxy_disabled_readback
+
+- name: Require persisted kubeadm proxy disabling
+  when:
+    - kubernetes_remove_kube_proxy | bool
+    - kubernetes_kubeadm_api_version == 'v1beta4'
+    - not ansible_check_mode
+  run_once: true
+  ansible.builtin.assert:
+    that:
+      - >-
+        ((kubernetes_proxy_disabled_readback.resources[0].data.ClusterConfiguration | from_yaml).proxy
+        | default({})).disabled | default(false) | bool
+    fail_msg: The stored kubeadm configuration did not retain proxy.disabled=true.

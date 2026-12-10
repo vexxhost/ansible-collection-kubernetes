@@ -53,6 +53,15 @@
     nodeset: debian-trixie-single-node
     pre-run: test-playbooks/molecule/pre.yml
     post-run: test-playbooks/molecule/post.yml
+    # NOTE: The molecule job installs collection dependencies from these
+    #       checkouts instead of downloading them from Ansible Galaxy.
+    required-projects:
+      - ansible-collections/ansible.posix
+      - ansible-collections/community.crypto
+      - ansible-collections/community.general
+      - ansible-collections/community.library_inventory_filtering
+      - ansible-collections/kubernetes.core
+      - vexxhost/ansible-collection-containers
     roles:
       - zuul: opendev.org/openstack/openstack-helm
     vars:
@@ -62,6 +71,11 @@
         cilium_helm_values:
           operator:
             replicas: 1
+        # NOTE: The default selector (openstack-control-plane: enabled) is an
+        #       Atmosphere node label that CI nodes do not have, which leaves
+        #       CoreDNS unschedulable.
+        kubernetes_coredns_node_selector:
+          node-role.kubernetes.io/control-plane: ""
       controllers:
         kube_vip_interface: "{{ ansible_facts['default_ipv4'].interface }}"
         kube_vip_address: 172.17.0.100
@@ -122,6 +136,14 @@
         cluster_api_version: 1.13.2
         cluster_api_infrastructure_provider: openstack
         cluster_api_infrastructure_version: 0.14.4
+        cluster_api_runtime_sdk: true
+        cluster_api_addon_providers:
+          - name: csr-approver
+            version: 0.1.0
+          - name: helm
+            version: 0.6.6
+          - name: cni
+            version: 0.1.1
         cluster_api_node_selector:
           kubernetes.io/os: linux
 
@@ -131,8 +153,8 @@
     nodeset: debian-trixie-triple-node
     vars:
       molecule_scenario: cluster-upgrade
-      old_kubernetes_version: 1.33.4
-      kubernetes_version: 1.34.0
+      old_kubernetes_version: 1.34.9
+      kubernetes_version: 1.35.6
     group-vars:
       controllers:
         # NOTE(mnaser): Since we're running in clouds, we use the first controller IP
@@ -141,6 +163,44 @@
     # NOTE(mnaser): Cilium operator restarts during upgrades that's causing
     #               failures for now, so set as non-voting for now.
     voting: false
+
+# NOTE: Kubernetes 1.31 changed the kubelet container hash, which restarts
+#       every container unless the hashes are migrated during the upgrade.
+- job:
+    name: ansible-collection-kubernetes-molecule-cluster-upgrade-1-31
+    parent: ansible-collection-kubernetes-molecule-cluster-upgrade
+    vars:
+      old_kubernetes_version: 1.30.14
+      kubernetes_version: 1.31.14
+    group-vars:
+      controllers:
+        # NOTE: Envoy Gateway v1.10.0 CRDs use CEL format.dns1123Label(),
+        #       which requires Kubernetes 1.31+. Pin v1.7.0 so 1.30 installs.
+        envoy_gateway_helm_chart_version: v1.7.0
+    voting: false
+
+# NOTE: Kubernetes 1.35 makes in-place pod resize GA.  Legacy nodes without pod
+#       QoS cgroups must reject the pods/resize subresource before their
+#       kubelets are upgraded, or an explicit resize can panic the kubelet.
+- job:
+    name: ansible-collection-kubernetes-molecule-cluster-upgrade-resize-guard
+    parent: ansible-collection-kubernetes-molecule-cluster-upgrade
+    vars:
+      old_kubernetes_version: 1.34.9
+      kubernetes_version: 1.35.6
+      cluster_upgrade_legacy_qos_cgroups: true
+    voting: true
+
+# Exercise stale guard removal on a QoS-enabled cluster in a voting job. Skip
+# only the unrelated Cilium restart assertion that keeps the base job
+# non-voting.
+- job:
+    name: ansible-collection-kubernetes-molecule-cluster-upgrade-resize-cleanup
+    parent: ansible-collection-kubernetes-molecule-cluster-upgrade
+    vars:
+      cluster_upgrade_seed_resize_guard: true
+      cluster_upgrade_verify_cilium_restarts: false
+    voting: true
 
 - job:
     name: ansible-collection-kubernetes-molecule-download-binaries
@@ -194,6 +254,23 @@
     vars:
       cert_manager_helm_chart_version: v1.15.5
 
+- job:
+    name: ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+    parent: ansible-collection-kubernetes-molecule-cert-manager
+    vars:
+      cert_manager_helm_chart_repository: oci://quay.io/jetstack/charts/cert-manager
+      cert_manager_helm_chart_version: v1.21.3
+      cert_manager_gateway_api_enabled: true
+
+- job:
+    name: ansible-collection-kubernetes-molecule-envoy-gateway
+    parent: ansible-collection-kubernetes-molecule
+    files:
+      - roles/envoy_gateway/.*
+      - extensions/molecule/envoy-gateway/.*
+    vars:
+      molecule_scenario: envoy-gateway
+
 - project:
     merge-mode: squash-merge
     check:
@@ -205,12 +282,17 @@
         - ansible-collection-kubernetes-molecule-bgp
         - ansible-collection-kubernetes-molecule-cluster-api
         - ansible-collection-kubernetes-molecule-cluster-upgrade
+        - ansible-collection-kubernetes-molecule-cluster-upgrade-1-31
+        - ansible-collection-kubernetes-molecule-cluster-upgrade-resize-cleanup
+        - ansible-collection-kubernetes-molecule-cluster-upgrade-resize-guard
         - ansible-collection-kubernetes-molecule-download-binaries
         - ansible-collection-kubernetes-molecule-ha
         - ansible-collection-kubernetes-molecule-helm
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
+        - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+        - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-test
         - pre-commit
     gate:
@@ -222,11 +304,15 @@
         - ansible-collection-kubernetes-molecule-bgp
         - ansible-collection-kubernetes-molecule-cluster-api
         - ansible-collection-kubernetes-molecule-cluster-upgrade
+        - ansible-collection-kubernetes-molecule-cluster-upgrade-resize-cleanup
+        - ansible-collection-kubernetes-molecule-cluster-upgrade-resize-guard
         - ansible-collection-kubernetes-molecule-download-binaries
         - ansible-collection-kubernetes-molecule-ha
         - ansible-collection-kubernetes-molecule-helm
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
+        - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+        - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-test
         - pre-commit

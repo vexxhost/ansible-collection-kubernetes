@@ -21,9 +21,6 @@ galaxy_info:
         - resolute
 
 dependencies:
-  - role: vexxhost.containers.containerd
-  - role: vexxhost.containers.cri_tools
-  - role: vexxhost.containers.cni_plugins
   - role: vexxhost.containers.forget_package
     forget_package_name: "{{ kubelet_package_name }}"
     when: ansible_facts['pkg_mgr'] == "apt"

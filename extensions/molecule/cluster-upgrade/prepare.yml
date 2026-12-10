@@ -17,6 +17,111 @@
 - ansible.builtin.import_playbook: ../kubernetes/converge.yml
   vars:
     kubernetes_version: "{{ old_kubernetes_version }}"
+    # Only the resize-guard job reproduces nodes created by older collection
+    # releases. Other upgrade jobs keep the default QoS-enabled path covered.
+    kubernetes_kubeadm_extra_args: >-
+      {{
+        {
+          'kubelet': {
+            'cgroups-per-qos': 'false',
+            'enforce-node-allocatable': '',
+          }
+        }
+        if cluster_upgrade_legacy_qos_cgroups | default(false) | bool
+        else {}
+      }}
+
+# The voting cleanup job seeds both resources on its QoS-enabled old cluster.
+# The target-version run must remove them, proving cleanup rather than only
+# proving a fresh cluster leaves the guard absent.
+- name: Seed a stale resize admission guard for the removal test
+  hosts: controllers[0]
+  become: true
+  vars:
+    resize_guard_name: >-
+      {{
+        kubernetes_resize_admission_guard_name
+        | default('vexxhost-kubelet-resize-guard')
+      }}
+  tasks:
+    - name: Seed the resize admission policy
+      when:
+        - kubernetes_version is version('1.35.0', '>=')
+        - cluster_upgrade_seed_resize_guard | default(false) | bool
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: admissionregistration.k8s.io/v1
+          kind: ValidatingAdmissionPolicy
+          metadata:
+            name: "{{ resize_guard_name }}"
+          spec:
+            failurePolicy: Fail
+            matchConstraints:
+              matchPolicy: Exact
+              resourceRules:
+                - apiGroups:
+                    - ""
+                  apiVersions:
+                    - v1
+                  operations:
+                    - UPDATE
+                  resources:
+                    - pods/resize
+                  scope: "*"
+            validations:
+              - expression: "false"
+                message: Seeded by the QoS-cgroup guard removal test.
+                reason: Forbidden
+
+    - name: Seed the resize admission policy binding
+      when:
+        - kubernetes_version is version('1.35.0', '>=')
+        - cluster_upgrade_seed_resize_guard | default(false) | bool
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: admissionregistration.k8s.io/v1
+          kind: ValidatingAdmissionPolicyBinding
+          metadata:
+            name: "{{ resize_guard_name }}"
+          spec:
+            policyName: "{{ resize_guard_name }}"
+            validationActions:
+              - Deny
+
+# NOTE: Clusters created before the role set bind-address for the scheduler
+#       and controller manager don't have it in the stored configuration, so
+#       kubeadm used to drop it on upgrade. Remove it so the upgrade has to
+#       bring it back.
+- name: Remove bind-address from the stored kubeadm configuration
+  hosts: controllers[0]
+  become: true
+  tasks:
+    - name: Get the stored kubeadm configuration
+      kubernetes.core.k8s_info:
+        kind: ConfigMap
+        namespace: kube-system
+        name: kubeadm-config
+      register: kubeadm_config
+
+    - name: Remove bind-address for the scheduler and controller manager
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: kubeadm-config
+            namespace: kube-system
+          data:
+            ClusterConfiguration: >-
+              {{
+                kubeadm_config.resources[0].data.ClusterConfiguration
+                | from_yaml
+                | vexxhost.kubernetes.kubeadm_cluster_args({
+                    'controllerManager': {'bind-address': None},
+                    'scheduler': {'bind-address': None},
+                  })
+                | to_nice_yaml(indent=2)
+              }}
 
 - name: Wait for all nodes to become Ready
   hosts: all
@@ -30,3 +135,73 @@
         wait: true
         wait_condition:
           type: Ready
+
+# NOTE: Start a container on every node before the upgrade and record its
+#       container ID, so verify.yml can check the upgrade kept it running.
+- name: Start upgrade canary
+  hosts: controllers[0]
+  become: true
+  tasks:
+    - name: Create upgrade canary DaemonSet
+      kubernetes.core.k8s:
+        definition:
+          - apiVersion: v1
+            kind: Namespace
+            metadata:
+              name: upgrade-canary
+          - apiVersion: apps/v1
+            kind: DaemonSet
+            metadata:
+              name: upgrade-canary
+              namespace: upgrade-canary
+            spec:
+              selector:
+                matchLabels:
+                  app: upgrade-canary
+              template:
+                metadata:
+                  labels:
+                    app: upgrade-canary
+                spec:
+                  tolerations:
+                    - operator: Exists
+                  containers:
+                    - name: pause
+                      image: registry.k8s.io/pause:3.10
+
+    - name: Wait for upgrade canary rollout
+      ansible.builtin.command:
+        cmd: kubectl -n upgrade-canary rollout status daemonset/upgrade-canary --timeout=300s
+      changed_when: false
+
+    - name: Get upgrade canary pods
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: upgrade-canary
+        label_selectors:
+          - app=upgrade-canary
+      register: upgrade_canary_pods
+
+    - name: Check that every node runs an upgrade canary
+      ansible.builtin.assert:
+        that:
+          - upgrade_canary_pods.resources | length == groups['all'] | length
+
+    - name: Record upgrade canary container IDs
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: upgrade-canary-baseline
+            namespace: upgrade-canary
+          data:
+            containers: "{{ upgrade_canary_containers | to_json }}"
+      vars:
+        upgrade_canary_containers: >-
+          {{
+            dict(
+              upgrade_canary_pods.resources | map(attribute='metadata.name')
+              | zip(upgrade_canary_pods.resources | map(attribute='status.containerStatuses.0.containerID'))
+            )
+          }}
