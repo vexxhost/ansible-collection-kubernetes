@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.1](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v4.0.0...v4.0.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **envoy_gateway:** use v1.7.0 on Kubernetes &lt; 1.31 ([#381](https://github.com/vexxhost/ansible-collection-kubernetes/issues/381)) ([6b26a0c](https://github.com/vexxhost/ansible-collection-kubernetes/commit/6b26a0c3c848f6993f8fbb975914992c565bfea7))
+
 ## [4.0.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v3.6.0...v4.0.0) (2026-12-09)
 
 
