@@ -1,9 +1,9 @@
-# Copyright (c) 2025 VEXXHOST, Inc.
+# Copyright (c) 2026 VEXXHOST, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 ---
-envoy_gateway_helm_chart_path: "chart/"
-envoy_gateway_helm_chart_ref: /usr/local/src/envoy-gateway
+envoy_gateway_helm_chart_repository: oci://docker.io/envoyproxy/gateway-helm
+envoy_gateway_helm_chart_version: "v1.10.0"
 
 envoy_gateway_helm_release_name: envoy-gateway
 envoy_gateway_helm_release_namespace: envoy-gateway-system
@@ -14,7 +14,11 @@ envoy_gateway_gateway_class_name: eg
 
 envoy_gateway_gateway_class_spec: {}
 
+envoy_gateway_proxy_name: "{{ envoy_gateway_gateway_class_name }}-proxy"
+envoy_gateway_proxy_spec: {}
+
 envoy_gateway_node_selector: {}
 
-envoy_gateway_image: "docker.io/envoyproxy/gateway:v1.7.0"
-envoy_gateway_ratelimit_image: "docker.io/envoyproxy/ratelimit:3fb70258"
+envoy_gateway_image: "docker.io/envoyproxy/gateway:{{ envoy_gateway_helm_chart_version }}"
+envoy_gateway_ratelimit_image: "docker.io/envoyproxy/ratelimit:5ae0682e"
+envoy_gateway_proxy_image: ""

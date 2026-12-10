@@ -110,12 +110,113 @@ def metadata_any(hash_value):
     return migration.encode_any(b"example.com/Metadata", payload)
 
 
-def build_database(elements):
-    meta = struct.pack("<QHHI", 0, migration.BOLT_META_PAGE, 0, 0)
-    meta += struct.pack("<IIII", migration.BOLT_MAGIC, 2, PAGE_SIZE, 0)
-    pages = [meta.ljust(PAGE_SIZE, b"\0"), b"\0" * PAGE_SIZE]
+def build_database(elements, retired=b""):
+    page_count = 4 if retired else 3
+    pages = []
+    for txid in (0, 1):
+        meta = struct.pack(
+            "<IIIIQQQQQ",
+            migration.BOLT_MAGIC,
+            2,
+            PAGE_SIZE,
+            0,
+            2,
+            0,
+            (1 << 64) - 1,
+            page_count,
+            txid,
+        )
+        checksum = 0xCBF29CE484222325
+        for byte in meta:
+            checksum = ((checksum ^ byte) * 0x100000001B3) & ((1 << 64) - 1)
+        header = struct.pack("<QHHI", txid, migration.BOLT_META_PAGE, 0, 0)
+        pages.append(
+            (header + meta + struct.pack("<Q", checksum)).ljust(PAGE_SIZE, b"\0")
+        )
     pages.append(build_page(2, elements).ljust(PAGE_SIZE, b"\0"))
+    if retired:
+        pages.append(retired.ljust(PAGE_SIZE, b"\0"))
     return b"".join(pages)
+
+
+def test_apply_ignores_retired_pages_with_old_hashes(tmp_path):
+    old, new = "abc1234", "deadbeef"
+    retired = build_page(3, [(0, b"retired", metadata_any(old))]) + metadata_any(old)
+    db_path = tmp_path / "meta.db"
+    original = build_database([(0, b"live", metadata_any(old))], retired=retired)
+    db_path.write_bytes(original)
+
+    assert migration.apply([{"old_hash": old, "new_hash": new}], str(db_path))[
+        "replacements"
+    ] == {old: 1}
+    rewritten = db_path.read_bytes()
+    retired_offset = 3 * PAGE_SIZE
+    assert rewritten[retired_offset:] == original[retired_offset:]
+    assert new.encode() in read_page(rewritten, 2 * PAGE_SIZE)[0][2]
+
+
+def test_apply_rejects_invalid_meta_checksum_without_writing(tmp_path):
+    original = bytearray(build_database([(0, b"spec", metadata_any("abc1234"))]))
+    # Corrupt checksum bytes on both meta pages (page 0 and page 1).
+    original[72] ^= 1
+    original[PAGE_SIZE + 72] ^= 1
+    db_path = tmp_path / "meta.db"
+    db_path.write_bytes(original)
+
+    with pytest.raises(migration.MigrationError, match="metadata"):
+        migration.apply([{"old_hash": "abc1234", "new_hash": "deadbeef"}], str(db_path))
+    assert db_path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [db_path]
+
+
+def test_rewrite_database_rejects_truncated_single_page():
+    database = build_database([(0, b"spec", metadata_any("abc1234"))])[:PAGE_SIZE]
+
+    with pytest.raises(migration.MigrationError):
+        migration.rewrite_database(database, {"abc1234": "deadbeef"})
+
+
+def test_rewrite_database_follows_branch_pages_and_validates_bounds():
+    old, new = "abc1234", "deadbeef"
+    # Build a 4-page DB: meta 0, meta 1, branch page 2 -> leaf page 3.
+    pages = []
+    for txid in (0, 1):
+        meta = struct.pack(
+            "<IIIIQQQQQ",
+            migration.BOLT_MAGIC,
+            2,
+            PAGE_SIZE,
+            0,
+            2,
+            0,
+            (1 << 64) - 1,
+            4,
+            txid,
+        )
+        checksum = 0xCBF29CE484222325
+        for byte in meta:
+            checksum = ((checksum ^ byte) * 0x100000001B3) & ((1 << 64) - 1)
+        header = struct.pack("<QHHI", txid, migration.BOLT_META_PAGE, 0, 0)
+        pages.append(
+            (header + meta + struct.pack("<Q", checksum)).ljust(PAGE_SIZE, b"\0")
+        )
+    branch_header = struct.pack("<QHHI", 2, migration.BOLT_BRANCH_PAGE, 1, 0)
+    valid_branch = (branch_header + struct.pack("<IIQ", 16, 1, 3) + b"a").ljust(
+        PAGE_SIZE, b"\0"
+    )
+    leaf = build_page(3, [(0, b"spec", metadata_any(old))]).ljust(PAGE_SIZE, b"\0")
+
+    rewritten, counts = migration.rewrite_database(
+        b"".join(pages + [valid_branch, leaf]), {old: new}
+    )
+    assert counts == {old: 1}
+    assert new.encode() in read_page(rewritten, 3 * PAGE_SIZE)[0][2]
+
+    bad_branch = (branch_header + struct.pack("<IIQ", PAGE_SIZE, 1, 3)).ljust(
+        PAGE_SIZE, b"\0"
+    )
+    with pytest.raises(migration.MigrationError, match="branch element"):
+        migration.rewrite_database(b"".join(pages + [bad_branch, leaf]), {old: new})
 
 
 def test_rewrite_database_handles_values_and_inline_buckets():

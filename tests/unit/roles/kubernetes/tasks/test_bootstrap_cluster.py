@@ -7,7 +7,8 @@ import textwrap
 import jmespath
 import pytest
 import yaml
-from jinja2 import Environment
+from jinja2 import Environment, StrictUndefined
+from jinja2.nativetypes import NativeEnvironment
 
 
 def load_tasks(filename):
@@ -127,6 +128,41 @@ def test_resize_guard_precedes_worker_setup():
     ) < names.index("Upgrade the kubelets one node at a time")
 
 
+@pytest.mark.parametrize(
+    "mapped_name,delegate_vars,expected",
+    [
+        ("controller-1", {}, "controller-1"),
+        ("custom-controller", {}, "custom-controller"),
+        (None, {"kubelet_hostname": "custom-controller"}, "custom-controller"),
+        (None, {}, "controller-1"),
+    ],
+)
+def test_resize_guard_resolves_the_delegated_node_name(
+    mapped_name, delegate_vars, expected
+):
+    barrier = next(
+        task for task in load_tasks("resize-admission-guard.yml") if "block" in task
+    )
+    delegate = "controller-1.example.test"
+    fact_host = "worker-1.example.test"
+    node_map = {delegate: mapped_name} if mapped_name else {}
+    context = {
+        "groups": {"controllers": [delegate]},
+        "kubernetes_control_plane_group": "controllers",
+        "kubernetes_upgrade_check_fact_host": fact_host,
+        "hostvars": {
+            delegate: {"inventory_hostname_short": "controller-1", **delegate_vars},
+            fact_host: {"kubernetes_upgrade_check_inventory_nodes": node_map},
+        },
+    }
+
+    env = NativeEnvironment(undefined=StrictUndefined)
+    for name, expression in barrier["vars"].items():
+        context[name] = env.from_string(expression).render(**context)
+
+    assert context["kubernetes_resize_admission_guard_node_name"] == expected
+
+
 def test_resize_guard_waits_for_every_api_server_to_enforce_it():
     tasks = load_tasks("resize-admission-guard.yml")
     names = [task["name"] for task in tasks]
@@ -136,6 +172,10 @@ def test_resize_guard_waits_for_every_api_server_to_enforce_it():
         if task["name"] == "Wait for the kubelet resize admission guard to be enforced"
     )
     barrier_tasks = {task["name"]: task for task in barrier["block"]}
+    read_node = barrier_tasks["Read the Node for the resize admission probe"]
+    require_node = barrier_tasks[
+        "Require a registered Node for the resize admission probe"
+    ]
     generate = barrier_tasks["Generate the resize admission enforcement probe name"]
     create = barrier_tasks["Create the resize admission enforcement probe"]
     visibility = barrier_tasks[
@@ -157,6 +197,9 @@ def test_resize_guard_waits_for_every_api_server_to_enforce_it():
     assert "'/dev/null'" in generated_name
     assert metadata["name"] == "{{ kubernetes_resize_admission_guard_probe_name }}"
     assert "register" not in create
+    assert spec["nodeName"] == read_node["kubernetes.core.k8s_info"]["name"]
+    assert barrier["block"].index(read_node) < barrier["block"].index(require_node)
+    assert barrier["block"].index(require_node) < barrier["block"].index(create)
     assert spec["initContainers"] == [
         {"name": "hold", "image": "registry.k8s.io/pause:3.10"}
     ]

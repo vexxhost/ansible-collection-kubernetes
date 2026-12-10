@@ -2,6 +2,21 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ---
+# NOTE: Include runtime roles dynamically instead of using conditional static
+#       meta dependencies, so setting kubelet_manage_runtime=false never
+#       shadows handlers (such as "Restart containerd") from an explicit
+#       vexxhost.containers.containerd role earlier in the play.
+- name: Manage container runtime, CRI tools, and CNI binaries
+  when: kubelet_manage_runtime | bool
+  ansible.builtin.include_role:
+    name: "{{ kubelet_runtime_role }}"
+  loop:
+    - vexxhost.containers.containerd
+    - vexxhost.containers.cri_tools
+    - vexxhost.containers.cni_plugins
+  loop_control:
+    loop_var: kubelet_runtime_role
+
 - name: Gather variables for each operating system
   ansible.builtin.include_vars: "{{ item }}"
   with_first_found:

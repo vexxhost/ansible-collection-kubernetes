@@ -12,6 +12,9 @@ from ansible.plugins.test.core import version_compare
 from ansible_collections.vexxhost.kubernetes.plugins.filter.kubeadm_args import (
     kubeadm_args,
 )
+from ansible_collections.vexxhost.kubernetes.plugins.filter.kubeadm_image_repository import (
+    kubeadm_image_repository,
+)
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from jinja2.nativetypes import NativeEnvironment
 
@@ -39,6 +42,9 @@ def _environment(cls, **kwargs):
         to_nice_yaml=to_nice_yaml,
     )
     env.filters["vexxhost.kubernetes.kubeadm_args"] = kubeadm_args
+    env.filters["vexxhost.kubernetes.kubeadm_image_repository"] = (
+        kubeadm_image_repository
+    )
     env.tests["version"] = version_compare
     env.tests["ansible.builtin.version"] = version_compare
     return env

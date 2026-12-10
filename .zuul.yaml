@@ -136,9 +136,14 @@
         cluster_api_version: 1.13.2
         cluster_api_infrastructure_provider: openstack
         cluster_api_infrastructure_version: 0.14.4
+        cluster_api_runtime_sdk: true
         cluster_api_addon_providers:
           - name: csr-approver
             version: 0.1.0
+          - name: helm
+            version: 0.6.6
+          - name: cni
+            version: 0.1.1
         cluster_api_node_selector:
           kubernetes.io/os: linux
 
@@ -167,6 +172,11 @@
     vars:
       old_kubernetes_version: 1.30.14
       kubernetes_version: 1.31.14
+    group-vars:
+      controllers:
+        # NOTE: Envoy Gateway v1.10.0 CRDs use CEL format.dns1123Label(),
+        #       which requires Kubernetes 1.31+. Pin v1.7.0 so 1.30 installs.
+        envoy_gateway_helm_chart_version: v1.7.0
     voting: false
 
 # NOTE: Kubernetes 1.35 makes in-place pod resize GA.  Legacy nodes without pod
@@ -263,6 +273,23 @@
     vars:
       cert_manager_helm_chart_version: v1.15.5
 
+- job:
+    name: ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+    parent: ansible-collection-kubernetes-molecule-cert-manager
+    vars:
+      cert_manager_helm_chart_repository: oci://quay.io/jetstack/charts/cert-manager
+      cert_manager_helm_chart_version: v1.21.3
+      cert_manager_gateway_api_enabled: true
+
+- job:
+    name: ansible-collection-kubernetes-molecule-envoy-gateway
+    parent: ansible-collection-kubernetes-molecule
+    files:
+      - roles/envoy_gateway/.*
+      - extensions/molecule/envoy-gateway/.*
+    vars:
+      molecule_scenario: envoy-gateway
+
 - project:
     merge-mode: squash-merge
     check:
@@ -285,6 +312,8 @@
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
+        - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+        - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-test
         - pre-commit
     gate:
@@ -306,5 +335,7 @@
         - ansible-collection-kubernetes-molecule-upload-helm-chart
         - ansible-collection-kubernetes-molecule-cert-manager-v1.11.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
+        - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
+        - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-test
         - pre-commit
