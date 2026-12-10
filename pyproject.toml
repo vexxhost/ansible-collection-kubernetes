@@ -1,6 +1,6 @@
 [project]
 name = "ansible-collection-kubernetes"
-version = "4.0.0"
+version = "4.0.1"
 authors = [{ name = "VEXXHOST, Inc.", email = "support@vexxhost.com" }]
 description = "Ansible collection for deploying Kubernetes clusters"
 readme = "README.md"
