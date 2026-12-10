@@ -8,8 +8,12 @@ _envoy_gateway_helm_values:
       {{
         {
           'envoyGateway': {'image': _envoy_gateway_image},
-          'ratelimit': {'image': _envoy_gateway_ratelimit_image},
         }
+        | combine(
+            {'ratelimit': {'image': envoy_gateway_ratelimit_image}}
+            if envoy_gateway_ratelimit_image | length > 0
+            else {}
+          )
         | combine(
             {'envoyProxy': {'image': envoy_gateway_proxy_image}}
             if envoy_gateway_proxy_image | length > 0

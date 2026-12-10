@@ -8,7 +8,7 @@
     kubeconfig: /etc/kubernetes/admin.conf
   register: _envoy_gateway_k8s_cluster_info
 
-- name: Resolve Envoy Gateway chart version and ratelimit image
+- name: Resolve Envoy Gateway chart version
   run_once: true
   ansible.builtin.set_fact:
     _envoy_gateway_helm_chart_version: >-
@@ -18,15 +18,6 @@
           'v1.10.0'
           if _envoy_gateway_k8s_cluster_info.version.server.kubernetes.gitVersion is version('v1.31.0', '>=')
           else 'v1.7.0'
-        )
-      }}
-    _envoy_gateway_ratelimit_image: >-
-      {{
-        envoy_gateway_ratelimit_image
-        or (
-          'docker.io/envoyproxy/ratelimit:5ae0682e'
-          if _envoy_gateway_k8s_cluster_info.version.server.kubernetes.gitVersion is version('v1.31.0', '>=')
-          else 'docker.io/envoyproxy/ratelimit:3fb70258'
         )
       }}
 

@@ -172,11 +172,6 @@
     vars:
       old_kubernetes_version: 1.30.14
       kubernetes_version: 1.31.14
-    group-vars:
-      controllers:
-        # NOTE: Envoy Gateway v1.10.0 CRDs use CEL format.dns1123Label(),
-        #       which requires Kubernetes 1.31+. Pin v1.7.0 so 1.30 installs.
-        envoy_gateway_helm_chart_version: v1.7.0
     voting: false
 
 # NOTE: Kubernetes 1.35 makes in-place pod resize GA.  Legacy nodes without pod
