@@ -1,15 +1,41 @@
 ---
-cilium_helm_release_name: cilium
-cilium_helm_chart_path: "chart/"
-cilium_helm_chart_ref: /usr/local/src/cilium
+cilium_helm_chart_repository: oci://quay.io/cilium/charts/cilium
+cilium_helm_chart_version: "1.17.18"
 
+cilium_helm_release_name: cilium
 cilium_helm_release_namespace: kube-system
 cilium_helm_values: {}
 
-cilium_image_tag: "v1.14.8"
+cilium_image_tag: "v{{ cilium_helm_chart_version }}"
 cilium_node_image: quay.io/cilium/cilium:{{ cilium_image_tag }}
 cilium_operator_image: quay.io/cilium/operator-generic:{{ cilium_image_tag }}
+
+# Optional standalone Cilium Envoy DaemonSet overrides.
+# Leave cilium_envoy_enabled null to follow the chart default (controlled by
+# cilium_upgrade_compatibility), and leave cilium_envoy_image empty to use
+# the chart's matched Envoy image.
+cilium_envoy_enabled: ~
+cilium_envoy_image: ""
+
+# Pin MTU explicitly (> 0) to bypass Cilium's runtime lowest-interface MTU
+# auto-detection on multi-NIC hosts.
+cilium_mtu: 0
+
+# Optional Cilium upgradeCompatibility minor version (e.g. "1.14") to preserve
+# earlier chart defaults across upgrades.
+cilium_upgrade_compatibility: ""
 
 # With kubernetes_remove_kube_proxy set to 'true' configure Cilium to replace kube-proxy.
 # If set to 'false', Cilium will not replace kube-proxy.
 cilium_replace_kube_proxy: "{{ kubernetes_remove_kube_proxy | default(false) }}"
+
+# Enable transparent pod-to-pod encryption. IPsec with per-tunnel derived
+# symmetric AES-256-GCM keys provides quantum-resistant east-west confidentiality.
+cilium_encryption_enabled: false
+cilium_encryption_type: ipsec
+cilium_ipsec_secret_name: cilium-ipsec-keys
+cilium_ipsec_key_id: 3
+cilium_ipsec_key_algorithm: "rfc4106(gcm(aes))"
+cilium_ipsec_key_bytes: 36
+cilium_ipsec_icv_len: 128
+cilium_ipsec_encrypted_overlay: false

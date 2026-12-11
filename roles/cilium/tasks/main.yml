@@ -19,11 +19,51 @@
     kubeconfig: /etc/kubernetes/admin.conf
   register: cilium_k8s_cluster_info
 
+- name: Ensure Cilium IPsec encryption key secret exists
+  run_once: true
+  when:
+    - cilium_encryption_enabled | bool
+    - cilium_encryption_type == 'ipsec'
+  block:
+    - name: Check if Cilium IPsec secret exists
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        name: "{{ cilium_ipsec_secret_name }}"
+        namespace: "{{ cilium_helm_release_namespace }}"
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _cilium_ipsec_secret
+
+    - name: Generate per-tunnel derived IPsec PSK
+      when: _cilium_ipsec_secret.resources | length == 0
+      ansible.builtin.command:
+        cmd: "openssl rand -hex {{ cilium_ipsec_key_bytes }}"
+      register: _cilium_ipsec_key_hex
+      changed_when: false
+      no_log: true
+
+    - name: Create Cilium IPsec key secret
+      when: _cilium_ipsec_secret.resources | length == 0
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: /etc/kubernetes/admin.conf
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ cilium_ipsec_secret_name }}"
+            namespace: "{{ cilium_helm_release_namespace }}"
+          type: Opaque
+          stringData:
+            keys: "{{ cilium_ipsec_key_id }}+ {{ cilium_ipsec_key_algorithm }} {{ _cilium_ipsec_key_hex.stdout | trim }} {{ cilium_ipsec_icv_len }}"
+      no_log: true
+
 - name: Deploy Helm chart
   run_once: true
   kubernetes.core.helm:
     name: "{{ cilium_helm_release_name }}"
-    chart_ref: "{{ cilium_helm_chart_ref }}"
+    chart_ref: "{{ cilium_helm_chart_repository }}"
+    chart_version: "{{ cilium_helm_chart_version }}"
     release_namespace: "{{ cilium_helm_release_namespace }}"
     kubeconfig: /etc/kubernetes/admin.conf
     values: "{{ lookup('ansible.builtin.template', 'values.yml.j2') | from_yaml | combine(cilium_helm_values, recursive=True) }}"
