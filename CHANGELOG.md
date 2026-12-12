@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.1.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v4.0.1...v4.1.0) (2026-12-12)
+
+
+### Features
+
+* **helm:** bump Helm to v3.22.2 and helm-diff to v3.15.16 ([#380](https://github.com/vexxhost/ansible-collection-kubernetes/issues/380)) ([e443bfb](https://github.com/vexxhost/ansible-collection-kubernetes/commit/e443bfb8fd6de0018757aecfacaf01f7b7577fbc))
+
 ## [4.0.1](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v4.0.0...v4.0.1) (2026-12-10)
 
 
