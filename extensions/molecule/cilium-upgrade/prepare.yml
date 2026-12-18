@@ -1,0 +1,203 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+- name: Prepare nodes
+  ansible.builtin.import_playbook: ../kubernetes/prepare.yml
+
+- name: Configure Kubernetes VIP
+  hosts: "{{ kubernetes_control_plane_group | default('controllers') }}"
+  become: true
+  roles:
+    - role: vexxhost.kubernetes.kube_vip
+
+- name: Install Kubernetes
+  hosts: "{{ kubernetes_group | default('all') }}"
+  become: true
+  roles:
+    - role: vexxhost.containers.containerd
+    - role: vexxhost.kubernetes.kubernetes
+
+- name: Install Helm and Cilium 1.14.8 baseline
+  hosts: "{{ kubernetes_control_plane_group | default('controllers') }}"
+  become: true
+  roles:
+    - role: vexxhost.kubernetes.helm
+  tasks:
+    - name: Install Cilium 1.14.8 from Helm repository # noqa: run-once[task]
+      run_once: true
+      kubernetes.core.helm:
+        name: cilium
+        chart_ref: cilium
+        chart_repo_url: https://helm.cilium.io/
+        chart_version: "1.14.8"
+        release_namespace: kube-system
+        kubeconfig: /etc/kubernetes/admin.conf
+        values:
+          image:
+            repository: quay.io/cilium/cilium
+            tag: v1.14.8
+            useDigest: false
+          hubble:
+            enabled: false
+          tunnel: geneve
+          tunnelPort: 6082
+          operator:
+            replicas: 1
+            image:
+              repository: quay.io/cilium/operator
+              tag: v1.14.8
+              useDigest: false
+            nodeSelector:
+              node-role.kubernetes.io/control-plane: ""
+          ipam:
+            operator:
+              clusterPoolIPv4PodCIDRList:
+                - "{{ cilium_ipv4_cidr | default('10.0.0.0/8') }}"
+          upgradeCompatibility: "1.13"
+
+    - name: Wait for Cilium 1.14.8 DaemonSet rollout # noqa: run-once[task]
+      run_once: true
+      ansible.builtin.command:
+        cmd: kubectl -n kube-system rollout status daemonset/cilium --timeout=300s
+      changed_when: false
+
+    - name: Wait for Cilium 1.14.8 Operator rollout # noqa: run-once[task]
+      run_once: true
+      ansible.builtin.command:
+        cmd: kubectl -n kube-system rollout status deployment/cilium-operator --timeout=300s
+      changed_when: false
+
+- name: Wait for all nodes to become Ready
+  hosts: all
+  become: true
+  tasks:
+    - name: Wait for node to be Ready
+      delegate_to: "{{ groups['controllers'][0] }}"
+      kubernetes.core.k8s_info:
+        kind: Node
+        name: "{{ inventory_hostname_short }}"
+        kubeconfig: /etc/kubernetes/admin.conf
+        wait: true
+        wait_condition:
+          type: Ready
+
+- name: Record pre-upgrade Cilium interface MTU on each node
+  hosts: all
+  become: true
+  tasks:
+    - name: Read cilium_host MTU before upgrade
+      ansible.builtin.command:
+        cmd: cat /sys/class/net/cilium_host/mtu
+      register: _cilium_host_mtu_before
+      changed_when: false
+
+- name: Deploy cross-node connectivity canary on Cilium 1.14.8
+  hosts: controllers[0]
+  become: true
+  tasks:
+    - name: Create cilium-upgrade-canary resources
+      kubernetes.core.k8s:
+        kubeconfig: /etc/kubernetes/admin.conf
+        definition:
+          - apiVersion: v1
+            kind: Namespace
+            metadata:
+              name: cilium-upgrade-canary
+          - apiVersion: apps/v1
+            kind: DaemonSet
+            metadata:
+              name: canary
+              namespace: cilium-upgrade-canary
+            spec:
+              selector:
+                matchLabels:
+                  app: canary
+              template:
+                metadata:
+                  labels:
+                    app: canary
+                spec:
+                  tolerations:
+                    - operator: Exists
+                  containers:
+                    - name: httpd
+                      image: registry.k8s.io/e2e-test-images/busybox:1.36.1-1
+                      command:
+                        - /bin/sh
+                        - -c
+                        - mkdir -p /www && hostname > /www/index.html && exec httpd -f -p 8080 -h /www
+                      ports:
+                        - containerPort: 8080
+          - apiVersion: v1
+            kind: Service
+            metadata:
+              name: canary
+              namespace: cilium-upgrade-canary
+            spec:
+              selector:
+                app: canary
+              ports:
+                - port: 8080
+                  targetPort: 8080
+
+    - name: Wait for canary DaemonSet rollout
+      ansible.builtin.command:
+        cmd: kubectl -n cilium-upgrade-canary rollout status daemonset/canary --timeout=300s
+      changed_when: false
+
+    - name: Get canary pods
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: cilium-upgrade-canary
+        kubeconfig: /etc/kubernetes/admin.conf
+        label_selectors:
+          - app=canary
+      register: _canary_pods
+
+    - name: Verify every node runs a canary pod
+      ansible.builtin.assert:
+        that:
+          - _canary_pods.resources | length == groups['all'] | length
+
+    - name: Verify baseline cross-node pod and Service connectivity on 1.14.8
+      ansible.builtin.command:
+        cmd: >-
+          kubectl -n cilium-upgrade-canary exec {{ _canary_pods.resources[0].metadata.name }} --
+          /bin/sh -c "wget -qO- http://{{ item.status.podIP }}:8080 && wget -qO- http://canary.cilium-upgrade-canary.svc.cluster.local:8080"
+      loop: "{{ _canary_pods.resources }}"
+      loop_control:
+        label: "{{ item.spec.nodeName }} ({{ item.status.podIP }})"
+      changed_when: false
+      retries: 10
+      delay: 3
+      register: _baseline_probe
+      until: _baseline_probe.rc == 0
+
+    - name: Record pre-upgrade canary container IDs and node MTUs
+      kubernetes.core.k8s:
+        kubeconfig: /etc/kubernetes/admin.conf
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: cilium-upgrade-baseline
+            namespace: cilium-upgrade-canary
+          data:
+            containers: "{{ _baseline_containers | to_json }}"
+            mtus: "{{ _baseline_mtus | to_json }}"
+      vars:
+        _baseline_containers: >-
+          {{
+            dict(
+              _canary_pods.resources | map(attribute='metadata.name')
+              | zip(_canary_pods.resources | map(attribute='status.containerStatuses.0.containerID'))
+            )
+          }}
+        _baseline_mtus: >-
+          {{
+            dict(
+              groups['all']
+              | zip(groups['all'] | map('extract', hostvars, ['_cilium_host_mtu_before', 'stdout']))
+            )
+          }}

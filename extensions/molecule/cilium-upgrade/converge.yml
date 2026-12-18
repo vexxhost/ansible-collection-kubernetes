@@ -1,0 +1,9 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+- name: Jump-upgrade Cilium from 1.14.8 to 1.17.18 via OCI chart
+  hosts: "{{ kubernetes_control_plane_group | default('controllers') }}"
+  become: true
+  roles:
+    - role: vexxhost.kubernetes.cilium

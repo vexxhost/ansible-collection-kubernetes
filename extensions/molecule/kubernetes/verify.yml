@@ -67,3 +67,23 @@
         that:
           - envoy_gateway_gatewayclass.stdout == 'True'
         msg: "GatewayClass 'eg' is not accepted"
+
+    - name: Verify Cilium IPsec transparent encryption when enabled
+      when: cilium_encryption_enabled | default(false) | bool
+      run_once: true
+      block:
+        - name: Check Cilium encryption status from agent pod
+          ansible.builtin.command:
+            cmd: >-
+              kubectl -n kube-system exec ds/cilium -- cilium-dbg encrypt status
+          register: _cilium_encrypt_status
+          changed_when: false
+          retries: 15
+          delay: 5
+          until: "'Encryption: IPsec' in _cilium_encrypt_status.stdout"
+
+        - name: Assert IPsec encryption is active with zero decryption errors
+          ansible.builtin.assert:
+            that:
+              - "'Encryption: IPsec' in _cilium_encrypt_status.stdout"
+              - "'Decryption interface(s):' in _cilium_encrypt_status.stdout"

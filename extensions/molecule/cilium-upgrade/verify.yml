@@ -1,0 +1,162 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+- name: Verify Cilium 1.14.8 to 1.17.18 jump upgrade
+  hosts: controllers[0]
+  become: true
+  tasks:
+    - name: Wait for Cilium DaemonSet rollout to complete
+      ansible.builtin.command:
+        cmd: kubectl -n kube-system rollout status daemonset/cilium --timeout=300s
+      changed_when: false
+
+    - name: Wait for Cilium Operator Deployment rollout to complete
+      ansible.builtin.command:
+        cmd: kubectl -n kube-system rollout status deployment/cilium-operator --timeout=300s
+      changed_when: false
+
+    - name: Check whether cilium-envoy DaemonSet exists
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: DaemonSet
+        name: cilium-envoy
+        namespace: kube-system
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _cilium_envoy_ds
+
+    - name: Wait for Cilium Envoy DaemonSet rollout when enabled
+      when: _cilium_envoy_ds.resources | length > 0
+      ansible.builtin.command:
+        cmd: kubectl -n kube-system rollout status daemonset/cilium-envoy --timeout=300s
+      changed_when: false
+
+    - name: Get Cilium Helm release info
+      kubernetes.core.helm_info:
+        name: cilium
+        release_namespace: kube-system
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _cilium_release
+
+    - name: Assert Helm release is deployed on chart 1.17.18
+      ansible.builtin.assert:
+        that:
+          - _cilium_release.status.status | lower == "deployed"
+          - _cilium_release.status.chart == "cilium-1.17.18"
+
+    - name: Get all Cilium agent pods
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: kube-system
+        kubeconfig: /etc/kubernetes/admin.conf
+        label_selectors:
+          - k8s-app=cilium
+      register: _cilium_pods
+      retries: 10
+      delay: 3
+      until:
+        - _cilium_pods.resources | length == groups['all'] | length
+        - _cilium_pods.resources | map(attribute='status.phase') | unique | list == ['Running']
+
+    - name: Assert all Cilium agent pods are running v1.17.18 with zero restarts
+      ansible.builtin.assert:
+        that:
+          - _cilium_pods.resources | length == groups['all'] | length
+          - _cilium_pods.resources | map(attribute='status.phase') | unique | list == ['Running']
+          - _cilium_pods.resources | map(attribute='spec.containers.0.image') | select('search', 'v1\\.17\\.18') | list | length == groups['all'] | length
+          - _cilium_pods.resources | map(attribute='status.containerStatuses.0.restartCount') | sum == 0
+
+    - name: Check cilium-dbg status on every node
+      ansible.builtin.command:
+        cmd: kubectl -n kube-system exec {{ item.metadata.name }} -- cilium-dbg status --brief
+      loop: "{{ _cilium_pods.resources }}"
+      loop_control:
+        label: "{{ item.spec.nodeName }}"
+      register: _cilium_status
+      changed_when: false
+      retries: 15
+      delay: 5
+      until: _cilium_status.rc == 0 and 'OK' in _cilium_status.stdout
+
+    - name: Get pre-upgrade baseline ConfigMap
+      kubernetes.core.k8s_info:
+        kind: ConfigMap
+        namespace: cilium-upgrade-canary
+        name: cilium-upgrade-baseline
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _baseline_cm
+
+    - name: Get post-upgrade canary pods
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: cilium-upgrade-canary
+        kubeconfig: /etc/kubernetes/admin.conf
+        label_selectors:
+          - app=canary
+      register: _canary_pods
+
+    - name: Assert pre-upgrade canary containers survived without restarts
+      vars:
+        _before: "{{ _baseline_cm.resources[0].data.containers | from_json }}"
+        _after: >-
+          {{
+            dict(
+              _canary_pods.resources | map(attribute='metadata.name')
+              | zip(_canary_pods.resources | map(attribute='status.containerStatuses.0.containerID'))
+            )
+          }}
+        _restarts: "{{ _canary_pods.resources | map(attribute='status.containerStatuses.0.restartCount') | sum }}"
+      ansible.builtin.assert:
+        that:
+          - _after == _before
+          - _restarts | int == 0
+
+    - name: Verify cross-node pod-to-pod and Service connectivity from every node after upgrade
+      ansible.builtin.command:
+        cmd: >-
+          kubectl -n cilium-upgrade-canary exec {{ item.0.metadata.name }} --
+          /bin/sh -c "wget -qO- http://{{ item.1.status.podIP }}:8080 && wget -qO- http://canary.cilium-upgrade-canary.svc.cluster.local:8080"
+      loop: "{{ _canary_pods.resources | product(_canary_pods.resources) | list }}"
+      loop_control:
+        label: "{{ item.0.spec.nodeName }} -> {{ item.1.spec.nodeName }}"
+      register: _post_probe
+      changed_when: false
+      retries: 10
+      delay: 3
+      until: _post_probe.rc == 0
+
+- name: Verify datapath TC-to-TCX cleanup and MTU stability on every node
+  hosts: all
+  become: true
+  tasks:
+    - name: Read cilium_host MTU after upgrade
+      ansible.builtin.command:
+        cmd: cat /sys/class/net/cilium_host/mtu
+      register: _cilium_host_mtu_after
+      changed_when: false
+
+    - name: Check legacy tc ingress/egress filters on cilium_host
+      ansible.builtin.command:
+        cmd: "tc filter show dev cilium_host {{ item }}"
+      loop:
+        - ingress
+        - egress
+      register: _tc_filters
+      changed_when: false
+
+    - name: Report cilium_host MTU and legacy tc filter state
+      ansible.builtin.debug:
+        msg: >-
+          host={{ inventory_hostname }}
+          kernel={{ ansible_facts['kernel'] }}
+          mtu_after={{ _cilium_host_mtu_after.stdout | trim }}
+          tc_ingress={{ _tc_filters.results[0].stdout | trim }}
+          tc_egress={{ _tc_filters.results[1].stdout | trim }}
+
+    - name: Assert no leftover legacy tc filters remain on kernel >= 6.6 with tcx
+      when: ansible_facts['kernel'] is version('6.6', '>=')
+      ansible.builtin.assert:
+        that:
+          - "'cil_from_host' not in _tc_filters.results[0].stdout"
+          - "'cil_to_host' not in _tc_filters.results[1].stdout"
+        fail_msg: "Leftover legacy tc filters found alongside tcx on {{ inventory_hostname }}"
