@@ -52,6 +52,11 @@
       tags:
         - envoy-gateway
 
+    - role: metrics_server
+      when: metrics_server_enabled | default(false) | bool
+      tags:
+        - metrics-server
+
     # - role: csi
     #   tags:
     #     - csi
