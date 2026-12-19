@@ -1,0 +1,151 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+- name: Verify Metrics Server and HorizontalPodAutoscaler
+  hosts: all
+  become: true
+  vars:
+    metrics_server_helm_release_name: metrics-server
+    metrics_server_helm_release_namespace: kube-system
+  tasks:
+    - name: Get Helm release info
+      kubernetes.core.helm_info:
+        name: "{{ metrics_server_helm_release_name }}"
+        release_namespace: "{{ metrics_server_helm_release_namespace }}"
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _ms_release
+
+    - name: Assert metrics-server release is deployed
+      ansible.builtin.assert:
+        that:
+          - _ms_release.status.status | lower == "deployed"
+
+    - name: Wait for metrics-server pods to be ready
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: "{{ metrics_server_helm_release_namespace }}"
+        label_selectors:
+          - app.kubernetes.io/name=metrics-server
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _ms_pods
+      until:
+        - _ms_pods.resources | length > 0
+        - >-
+          (_ms_pods.resources
+           | selectattr('status.phase', 'defined')
+           | selectattr('status.phase', 'equalto', 'Running')
+           | selectattr('status.conditions', 'defined')
+           | map(attribute='status.conditions')
+           | map('selectattr', 'type', 'equalto', 'Ready')
+           | map('selectattr', 'status', 'equalto', 'True')
+           | map('list')
+           | select
+           | list | length) == _ms_pods.resources | length
+      retries: 30
+      delay: 5
+
+    - name: Wait for v1beta1.metrics.k8s.io APIService to be available
+      kubernetes.core.k8s_info:
+        api_version: apiregistration.k8s.io/v1
+        kind: APIService
+        name: v1beta1.metrics.k8s.io
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _ms_apiservice
+      until:
+        - _ms_apiservice.resources | length > 0
+        - >-
+          (_ms_apiservice.resources[0].status.conditions | default([])
+           | selectattr('type', 'equalto', 'Available')
+           | map(attribute='status')
+           | list | first | default('False')) == 'True'
+      retries: 30
+      delay: 5
+
+    - name: Verify kubectl top nodes returns metrics
+      ansible.builtin.command:
+        cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf top nodes --no-headers
+      register: _ms_top_nodes
+      changed_when: false
+      retries: 20
+      delay: 5
+      until:
+        - _ms_top_nodes.rc == 0
+        - _ms_top_nodes.stdout | trim | length > 0
+
+    - name: Verify kubectl top pods returns metrics
+      ansible.builtin.command:
+        cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf top pods --all-namespaces --no-headers
+      register: _ms_top_pods
+      changed_when: false
+      retries: 20
+      delay: 5
+      until:
+        - _ms_top_pods.rc == 0
+        - _ms_top_pods.stdout | trim | length > 0
+
+    - name: Create test Deployment and HorizontalPodAutoscaler
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: /etc/kubernetes/admin.conf
+        definition:
+          - apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: hpa-test
+              namespace: default
+            spec:
+              replicas: 1
+              selector:
+                matchLabels:
+                  app: hpa-test
+              template:
+                metadata:
+                  labels:
+                    app: hpa-test
+                spec:
+                  containers:
+                    - name: pause
+                      image: registry.k8s.io/pause:3.10
+                      resources:
+                        requests:
+                          cpu: 10m
+                          memory: 16Mi
+          - apiVersion: autoscaling/v2
+            kind: HorizontalPodAutoscaler
+            metadata:
+              name: hpa-test
+              namespace: default
+            spec:
+              scaleTargetRef:
+                apiVersion: apps/v1
+                kind: Deployment
+                name: hpa-test
+              minReplicas: 1
+              maxReplicas: 3
+              metrics:
+                - type: Resource
+                  resource:
+                    name: cpu
+                    target:
+                      type: Utilization
+                      averageUtilization: 80
+
+    - name: Wait for HorizontalPodAutoscaler to evaluate CPU metrics
+      kubernetes.core.k8s_info:
+        api_version: autoscaling/v2
+        kind: HorizontalPodAutoscaler
+        name: hpa-test
+        namespace: default
+        kubeconfig: /etc/kubernetes/admin.conf
+      register: _ms_hpa
+      until:
+        - _ms_hpa.resources | length > 0
+        - _ms_hpa.resources[0].status.currentMetrics | default([], true) | length > 0
+        - >-
+          (_ms_hpa.resources[0].status.conditions | default([], true)
+           | selectattr('type', 'equalto', 'ScalingActive')
+           | map(attribute='status')
+           | list | first | default('False')) == 'True'
+      retries: 36
+      delay: 5

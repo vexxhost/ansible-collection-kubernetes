@@ -1,0 +1,18 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+metrics_server_helm_chart_repository: oci://ghcr.io/vexxhost/charts/metrics-server
+metrics_server_helm_chart_version: "3.14.0"
+
+metrics_server_helm_release_name: metrics-server
+metrics_server_helm_release_namespace: kube-system
+metrics_server_helm_values: {}
+
+metrics_server_node_selector: {}
+
+metrics_server_kubelet_insecure_tls: true
+metrics_server_extra_args: []
+
+metrics_server_image_tag: "v0.9.2"
+metrics_server_image: "registry.k8s.io/metrics-server/metrics-server:{{ metrics_server_image_tag }}"

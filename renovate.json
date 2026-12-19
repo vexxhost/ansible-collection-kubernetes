@@ -5,5 +5,37 @@
   ],
   "ignorePaths": [
     "roles/cilium/files/chart/**"
+  ],
+  "packageRules": [
+    {
+      "groupName": "metrics-server",
+      "matchFileNames": [
+        "roles/metrics_server/defaults/main.yml"
+      ]
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^roles/metrics_server/defaults/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "metrics_server_helm_chart_version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ],
+      "depNameTemplate": "ghcr.io/vexxhost/charts/metrics-server",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^roles/metrics_server/defaults/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "metrics_server_image_tag:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ],
+      "depNameTemplate": "registry.k8s.io/metrics-server/metrics-server",
+      "datasourceTemplate": "docker"
+    }
   ]
 }

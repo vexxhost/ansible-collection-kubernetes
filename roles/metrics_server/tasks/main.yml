@@ -1,0 +1,14 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+- name: Deploy Helm chart
+  run_once: true
+  kubernetes.core.helm:
+    name: "{{ metrics_server_helm_release_name }}"
+    chart_ref: "{{ metrics_server_helm_chart_repository }}"
+    chart_version: "{{ metrics_server_helm_chart_version }}"
+    release_namespace: "{{ metrics_server_helm_release_namespace }}"
+    create_namespace: true
+    kubeconfig: /etc/kubernetes/admin.conf
+    values: "{{ _metrics_server_helm_values | combine(metrics_server_helm_values, recursive=True) }}"

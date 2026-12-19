@@ -253,7 +253,6 @@
     name: ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
     parent: ansible-collection-kubernetes-molecule-cert-manager
     vars:
-      cert_manager_helm_chart_repository: oci://quay.io/jetstack/charts/cert-manager
       cert_manager_helm_chart_version: v1.21.3
       cert_manager_gateway_api_enabled: true
 
@@ -265,6 +264,16 @@
       - extensions/molecule/envoy-gateway/.*
     vars:
       molecule_scenario: envoy-gateway
+
+- job:
+    name: ansible-collection-kubernetes-molecule-metrics-server
+    parent: ansible-collection-kubernetes-molecule
+    files:
+      - roles/metrics_server/.*
+      - extensions/molecule/metrics-server/.*
+      - playbooks/site.yml
+    vars:
+      molecule_scenario: metrics-server
 
 - project:
     merge-mode: squash-merge
@@ -288,6 +297,7 @@
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
         - ansible-collection-kubernetes-molecule-envoy-gateway
+        - ansible-collection-kubernetes-molecule-metrics-server
         - ansible-test
         - pre-commit
     gate:
@@ -309,5 +319,6 @@
         - ansible-collection-kubernetes-molecule-cert-manager-v1.15.5
         - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
         - ansible-collection-kubernetes-molecule-envoy-gateway
+        - ansible-collection-kubernetes-molecule-metrics-server
         - ansible-test
         - pre-commit

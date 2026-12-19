@@ -1,0 +1,24 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+_metrics_server_image_tag: "{{ metrics_server_image | vexxhost.kubernetes.docker_image('tag') | default('', true) }}"
+_metrics_server_image_digest: "{{ metrics_server_image | vexxhost.kubernetes.docker_image('digest') | default('', true) }}"
+
+_metrics_server_args: >-
+  {{
+    (['--kubelet-insecure-tls'] if metrics_server_kubelet_insecure_tls | bool else [])
+    + metrics_server_extra_args
+  }}
+
+_metrics_server_helm_values:
+  image:
+    repository: "{{ metrics_server_image | vexxhost.kubernetes.docker_image('name') }}"
+    tag: >-
+      {{
+        _metrics_server_image_tag ~ '@' ~ _metrics_server_image_digest
+        if _metrics_server_image_digest
+        else _metrics_server_image_tag
+      }}
+  args: "{{ _metrics_server_args }}"
+  nodeSelector: "{{ metrics_server_node_selector }}"
