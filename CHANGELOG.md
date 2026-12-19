@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.2.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v4.1.0...v4.2.0) (2026-12-19)
+
+
+### Features
+
+* **metrics_server:** add opt-in Metrics Server role for HPA ([#390](https://github.com/vexxhost/ansible-collection-kubernetes/issues/390)) ([35fc7b3](https://github.com/vexxhost/ansible-collection-kubernetes/commit/35fc7b3e15f6949b464690e74ab4b7b8257101fd))
+
 ## [4.1.0](https://github.com/vexxhost/ansible-collection-kubernetes/compare/v4.0.1...v4.1.0) (2026-12-12)
 
 
