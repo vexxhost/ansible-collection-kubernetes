@@ -253,7 +253,6 @@
     name: ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
     parent: ansible-collection-kubernetes-molecule-cert-manager
     vars:
-      cert_manager_helm_chart_repository: oci://quay.io/jetstack/charts/cert-manager
       cert_manager_helm_chart_version: v1.21.3
       cert_manager_gateway_api_enabled: true
 
