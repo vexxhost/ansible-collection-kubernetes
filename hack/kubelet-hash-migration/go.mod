@@ -1,11 +1,11 @@
 module github.com/vexxhost/ansible-collection-kubernetes/hack/kubelet-hash-migration
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/containerd/containerd/v2 v2.2.3
 	github.com/containerd/typeurl/v2 v2.3.0
-	go.etcd.io/bbolt v1.5.0
+	go.etcd.io/bbolt v1.5.1
 	google.golang.org/protobuf v1.36.12
 )
 
