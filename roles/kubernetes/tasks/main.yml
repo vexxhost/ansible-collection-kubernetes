@@ -2,12 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ---
-- name: Remove kubernetes repository
-  ansible.builtin.apt_repository:
-    repo: "{{ kubernetes_repository_apt }}"
-    state: absent
-  when: ansible_facts['os_family'] in ['Debian']
-
 - name: Configure kubeadm patches
   ansible.builtin.include_tasks: kubeadm-patches.yml
 
