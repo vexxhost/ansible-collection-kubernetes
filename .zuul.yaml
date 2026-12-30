@@ -55,7 +55,7 @@
     post-run: test-playbooks/molecule/post.yml
     # NOTE: The molecule job installs collection dependencies from these
     #       checkouts instead of downloading them from Ansible Galaxy.
-    required-projects:
+    required-projects: &collection_projects
       - ansible-collections/ansible.posix
       - ansible-collections/community.crypto
       - ansible-collections/community.general
@@ -275,6 +275,27 @@
     vars:
       molecule_scenario: metrics-server
 
+- job:
+    name: ansible-collection-kubernetes-pre-commit
+    parent: pre-commit
+    run: test-playbooks/pre-commit/run.yaml
+
+- job:
+    name: ansible-collection-kubernetes-ansible-lint
+    parent: ansible-lint
+    required-projects: *collection_projects
+    vars:
+      ansible_lint_version: "25.6.1"
+      # NOTE: Leave empty so ansible-lint resolves its own ansible-core;
+      #       ansible-core 2.18.x fails jinja[invalid] on cluster-configuration.yml.
+      ansible_core_version: ""
+
+- job:
+    name: ansible-collection-kubernetes-ansible-test
+    pre-run: test-playbooks/ansible-test/pre.yaml
+    run: test-playbooks/ansible-test/run.yaml
+    required-projects: *collection_projects
+
 - project:
     merge-mode: squash-merge
     check:
@@ -298,8 +319,9 @@
         - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
         - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-collection-kubernetes-molecule-metrics-server
-        - ansible-test
-        - pre-commit
+        - ansible-collection-kubernetes-ansible-lint
+        - ansible-collection-kubernetes-ansible-test
+        - ansible-collection-kubernetes-pre-commit
     gate:
       jobs:
         - ansible-collection-kubernetes-molecule-aio-debian-trixie
@@ -320,5 +342,6 @@
         - ansible-collection-kubernetes-molecule-cert-manager-v1.21.3
         - ansible-collection-kubernetes-molecule-envoy-gateway
         - ansible-collection-kubernetes-molecule-metrics-server
-        - ansible-test
-        - pre-commit
+        - ansible-collection-kubernetes-ansible-lint
+        - ansible-collection-kubernetes-ansible-test
+        - ansible-collection-kubernetes-pre-commit

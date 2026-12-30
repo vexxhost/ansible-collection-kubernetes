@@ -1,0 +1,31 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+- name: Prepare the node for ansible-test
+  hosts: all
+  roles:
+    - setup-uv
+  tasks:
+    - name: Install Ansible collection siblings
+      ansible.builtin.include_role:
+        name: install-galaxy-sibling-collections
+      vars:
+        install_galaxy_sibling_collections_collections_path: "{{ ansible_user_dir }}/.ansible/collections"
+        install_galaxy_sibling_collections_link_project: false
+
+    - name: Install project collection without Galaxy dependencies
+      ansible.builtin.command:
+        argv:
+          - uv
+          - run
+          - ansible-galaxy
+          - collection
+          - install
+          - --force
+          - --no-deps
+          - --collections-path
+          - "{{ ansible_user_dir }}/.ansible/collections"
+          - .
+      args:
+        chdir: "{{ zuul.project.src_dir }}"
+      changed_when: true

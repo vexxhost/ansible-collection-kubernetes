@@ -7,3 +7,7 @@ exclude_paths:
 skip_list:
   - role-name
   - yaml
+
+mock_roles:
+  - install-galaxy-sibling-collections
+  - setup-uv
