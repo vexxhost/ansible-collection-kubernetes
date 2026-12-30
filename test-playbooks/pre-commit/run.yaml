@@ -1,0 +1,19 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+- name: Run pre-commit without ansible-lint
+  hosts: all
+  tasks:
+    # NOTE: pre-commit-uv makes pre-commit create the hook environments with
+    #       uv, which is faster and downloads the Python version a hook asks
+    #       for (language_version) when the node does not have it.
+    #       ansible-lint runs in its own offline Zuul job with sibling
+    #       collections pre-installed.
+    - name: Run "pre-commit"
+      ansible.builtin.command:
+        cmd: uvx --with pre-commit-uv pre-commit run --show-diff-on-failure --color=always --all-files
+      args:
+        chdir: "{{ zuul.project.src_dir }}"
+      environment:
+        SKIP: ansible-lint
+      changed_when: false

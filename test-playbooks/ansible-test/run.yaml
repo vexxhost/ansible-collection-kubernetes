@@ -1,0 +1,36 @@
+# Copyright (c) 2026 VEXXHOST, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+- name: Run ansible-test units
+  hosts: all
+  vars:
+    ansible_test_project_dir: >-
+      {{
+        zuul.project.src_dir
+        if (zuul.project.src_dir | string).startswith('/')
+        else (ansible_user_dir ~ '/' ~ zuul.project.src_dir)
+      }}
+  tasks:
+    - name: Read collection galaxy.yml
+      ansible.builtin.slurp:
+        src: "{{ ansible_test_project_dir }}/galaxy.yml"
+      register: ansible_test_galaxy_yml_raw
+
+    - name: Parse collection metadata
+      ansible.builtin.set_fact:
+        ansible_test_galaxy_yml: "{{ ansible_test_galaxy_yml_raw.content | b64decode | from_yaml }}"
+
+    - name: Run "ansible-test"
+      ansible.builtin.command:
+        argv:
+          - uv
+          - run
+          - --project
+          - "{{ ansible_test_project_dir }}"
+          - ansible-test
+          - units
+      args:
+        chdir: "{{ ansible_user_dir }}/.ansible/collections/ansible_collections/{{ ansible_test_galaxy_yml.namespace }}/{{ ansible_test_galaxy_yml.name }}"
+      environment:
+        ANSIBLE_COLLECTIONS_PATH: "{{ ansible_user_dir }}/.ansible/collections"
+      changed_when: false
