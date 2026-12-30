@@ -537,6 +537,51 @@ def test_cluster_safety_facts_are_published_to_every_play_host():
     assert deny["any_errors_fatal"] is True
 
 
+def test_publish_cluster_safety_facts_avoids_materializing_full_hostvars():
+    tasks = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
+    tasks_by_name = {task["name"]: task for task in tasks}
+    aggregate = tasks_by_name["Record the cluster pod QoS cgroup state"]
+    publish = tasks_by_name["Publish cluster pod QoS cgroup state to every play host"]
+
+    assert "vars" not in publish
+    published_facts = publish["ansible.builtin.set_fact"]
+    assert set(published_facts) == set(aggregate["ansible.builtin.set_fact"])
+
+    expected = {fact: f"value-{fact}" for fact in published_facts}
+    env = NativeEnvironment(undefined=StrictUndefined)
+    hostvars = {
+        "fact-host": {
+            **expected,
+            "zuul": {
+                "change_message": "alert {{ $labels.exported_service }}",
+            },
+        }
+    }
+    context = {
+        "kubernetes_upgrade_check_fact_host": "fact-host",
+        "hostvars": hostvars,
+    }
+
+    class _UnreadableUnrelatedHostVars(dict):
+        def __getitem__(self, key):
+            if key == "zuul":
+                raise AssertionError(
+                    "unrelated hostvar with Jinja-like text must not be accessed"
+                )
+            return super().__getitem__(key)
+
+    context["hostvars"] = {
+        "fact-host": _UnreadableUnrelatedHostVars(hostvars["fact-host"])
+    }
+
+    for fact, expression in published_facts.items():
+        assert (
+            expression.strip()
+            == f"{{{{ hostvars[kubernetes_upgrade_check_fact_host].{fact} }}}}"
+        )
+        assert env.from_string(expression).render(**context) == expected[fact]
+
+
 def test_untracked_qos_enabled_api_node_does_not_require_guard():
     classified = classify_untracked_node(
         {"cgroups_per_qos": True, "kubelet_version": "1.36.2"}

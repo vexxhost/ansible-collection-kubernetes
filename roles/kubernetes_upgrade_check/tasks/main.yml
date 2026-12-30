@@ -503,34 +503,31 @@
 
 - name: Publish cluster pod QoS cgroup state to every play host
   run_once: true
-  vars:
-    kubernetes_upgrade_check_cluster_facts: >-
-      {{ hostvars[kubernetes_upgrade_check_fact_host] }}
   delegate_to: "{{ item }}"
   delegate_facts: true
   ansible.builtin.set_fact:
     kubernetes_upgrade_check_cgroups_per_qos_inspected_hosts: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_inspected_hosts }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_inspected_hosts }}
     kubernetes_upgrade_check_cgroups_per_qos_disabled_hosts: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_disabled_hosts }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_disabled_hosts }}
     kubernetes_upgrade_check_cgroups_per_qos_resize_guard_hosts: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_resize_guard_hosts }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_resize_guard_hosts }}
     kubernetes_upgrade_check_cgroups_per_qos_unknown_hosts: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_unknown_hosts }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_unknown_hosts }}
     kubernetes_upgrade_check_cgroups_per_qos_untracked_nodes: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_untracked_nodes }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_untracked_nodes }}
     kubernetes_upgrade_check_cgroups_per_qos_untracked_disabled_nodes: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_untracked_disabled_nodes }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_untracked_disabled_nodes }}
     kubernetes_upgrade_check_cgroups_per_qos_untracked_unknown_nodes: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_untracked_unknown_nodes }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_untracked_unknown_nodes }}
     kubernetes_upgrade_check_api_enumeration_succeeded: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_api_enumeration_succeeded }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_api_enumeration_succeeded }}
     kubernetes_upgrade_check_fresh_bootstrap: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_fresh_bootstrap }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_fresh_bootstrap }}
     kubernetes_upgrade_check_cgroups_per_qos_api_enumeration_unknown: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_cgroups_per_qos_api_enumeration_unknown }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_cgroups_per_qos_api_enumeration_unknown }}
     kubernetes_upgrade_check_resize_admission_guard_required: >-
-      {{ kubernetes_upgrade_check_cluster_facts.kubernetes_upgrade_check_resize_admission_guard_required }}
+      {{ hostvars[kubernetes_upgrade_check_fact_host].kubernetes_upgrade_check_resize_admission_guard_required }}
   loop: "{{ ansible_play_hosts_all }}"
 
 - name: Report Kubernetes Nodes absent from inventory
